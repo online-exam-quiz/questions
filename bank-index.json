@@ -1,0 +1,38 @@
+{
+ "levels": [
+  {
+   "id": "hsc",
+   "name": "HSC Academic",
+   "subjects": [
+    {
+     "id": "math2",
+     "name": "উচ্চতর গণিত ২য় পত্র",
+     "chapters": [
+      {
+       "id": "ch01",
+       "name": "অধ্যায় ০১: বাস্তব সংখ্যা ও অসমতা",
+       "path": "hsc/math2/ch01",
+       "count": 60
+      },
+      {
+       "id": "ch07",
+       "name": "অধ্যায় ০৭: বিপরীত ত্রিকোণমিতিক ফাংশন ও ত্রিকোণমিতিক সমীকরণ",
+       "path": "hsc/math2/ch07",
+       "count": 40
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ssc",
+   "name": "SSC",
+   "subjects": []
+  },
+  {
+   "id": "admission",
+   "name": "Admission",
+   "subjects": []
+  }
+ ]
+}
