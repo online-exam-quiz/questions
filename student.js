@@ -58,10 +58,10 @@ function shell(t) {
   tab = t || tab;
   clearInterval(listTimer);
   root.innerHTML = '<div class="app"><header class="topbar"><span class="brand">' + esc(CFG.SITE_NAME) + '</span><span class="who"><span>' + esc(ME.name) +
-    '</span><span class="avatar" aria-hidden="true">' + esc(Array.from(ME.name)[0] || '?') + '</span></span></header><main class="screen" id="screen"></main></div>' +
+    '</span><span class="avatar" aria-hidden="true">' + esc(Array.from(ME.name)[0] || '?') + '</span></span></header>' +
     '<nav class="nav" aria-label="মূল মেনু"><div class="nav-inner">' +
-    [['exam', 'My Exam'], ['results', 'My Results'], ['profile', 'প্রোফাইল']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' aria-current="page"' : '') + '>' + ICON[x[0]] + x[1] + '</button>').join('') +
-    '</div></nav>';
+    [['exam', 'My Exam'], ['results', 'My Results'], ['profile', 'প্রোফাইল']].map(x => '<button data-t="' + x[0] + '"' + (x[0] === tab ? ' aria-current="page"' : '') + '>' + x[1] + '</button>').join('') +
+    '</div></nav><main class="screen" id="screen"></main></div>';
   $$('.nav button').forEach(b => { b.onclick = () => shell(b.dataset.t); });
   window.scrollTo(0, 0);
   if (tab === 'exam') showExams(); else if (tab === 'results') showResults(); else showProfile();
@@ -198,7 +198,7 @@ function runExam(s, items) {
   $('#qs').innerHTML = '<h2>' + esc(s.title) + '</h2>' + order.map((k, i) => {
     const x = byKey[k];
     return '<div class="qblock" id="q' + i + '" data-k="' + k + '"><div class="qhead"><div class="qno num">' + (i + 1) + '.</div><div class="qtext">' + x.q.q + '</div></div>' +
-      '<div class="opts" role="radiogroup">' + s.perm[k].map((o, pos) => '<button class="opt" role="radio" aria-checked="' + (s.answers[k] === o) + '" data-o="' + o + '"><span class="lt">' + LETTERS[pos] + '</span><span>' + x.q.o[o] + '</span></button>').join('') + '</div></div>';
+      '<div class="opts" role="radiogroup">' + s.perm[k].map((o, pos) => '<button class="opt" role="radio" aria-checked="' + (s.answers[k] === o) + '" data-o="' + o + '"><span>' + x.q.o[o] + '</span></button>').join('') + '</div></div>';
   }).join('');
   $('#qs').onclick = e => {
     const b = e.target.closest('.opt');

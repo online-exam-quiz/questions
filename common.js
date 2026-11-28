@@ -124,10 +124,9 @@ function reviewStats(ctx) {
 function renderReview(host, ctx) {
   const S = reviewStats(ctx);
   const pct = S.total ? Math.round((S.correct / S.total) * 100) : 0;
-  let html = '<div class="score-head"><div class="score-big num">' + S.correct + '<small> / ' + S.total + '</small></div><div class="score-pct">' + pct + '% সঠিক</div></div>';
-  html += '<div class="stats"><div class="stat c"><b>' + S.correct + '</b>Correct</div><div class="stat w"><b>' + S.wrong + '</b>Incorrect</div><div class="stat s"><b>' + S.skipped + '</b>Skip</div></div>';
-  html += '<div class="legend"><span><i class="c"></i>সঠিক</span><span><i class="w"></i>ভুল</span><span><i></i>স্কিপ</span><span>বৃত্ত টিপলে প্রশ্নে যাবে</span></div>';
+  let html = '<div class="result"><p>Quiz Finished! (' + pct + '%)</p><p>Correct Answers: ' + S.correct + '</p><p>Wrong Answers: ' + S.wrong + '</p><p>Skipped: ' + S.skipped + '</p></div>';
   html += '<div class="omr">' + S.rows.map(r => '<button class="bub ' + r.st + '" data-go="' + r.i + '" aria-label="প্রশ্ন ' + (r.i + 1) + '">' + (r.i + 1) + '</button>').join('') + '</div>';
+  html += '<div class="legend">সবুজ = সঠিক · লাল = ভুল · ধূসর = স্কিপ। নম্বর চাপলে প্রশ্নে যাবে।</div>';
 
   if (ctx.chapters.length > 1) {
     const per = ctx.chapters.map((name, ci) => {
@@ -138,8 +137,8 @@ function renderReview(host, ctx) {
     html += '<div class="bars">' + per.map(p => '<div class="bar-row"><div class="lab"><span>' + esc(p.name) + '</span><b class="num">' + p.ok + '/' + p.n +
       '</b></div><div class="bar"><i style="width:' + (p.n ? (p.ok / p.n) * 100 : 0) + '%"></i></div></div>').join('') + '</div>';
   }
-  html += '<div class="chips" role="group" aria-label="ফিল্টার">' +
-    [['all', 'সব ' + S.total], ['c', 'Correct ' + S.correct], ['w', 'Incorrect ' + S.wrong], ['s', 'Skip ' + S.skipped]]
+  html += '<div class="review-buttons" role="group" aria-label="ফিল্টার">' +
+    [['all', 'All'], ['c', 'Correct'], ['w', 'Incorrect'], ['s', 'Skip']]
       .map((f, i) => '<button class="chip" data-f="' + f[0] + '" aria-pressed="' + (i === 0) + '">' + f[1] + '</button>').join('') + '</div>';
 
   html += '<div class="qlist">' + S.rows.map(r => {
@@ -149,7 +148,7 @@ function renderReview(host, ctx) {
       let cls = 'opt', note = '';
       if (k === q.a) { cls += ' right'; note = r.chosen === k ? 'আপনার উত্তর' : 'সঠিক উত্তর'; }
       else if (k === r.chosen) { cls += ' wrong'; note = 'আপনার উত্তর'; }
-      return '<div class="' + cls + '"><span class="lt">' + LETTERS[k] + '</span><span>' + o + '</span>' + (note ? '<span class="note">' + note + '</span>' : '') + '</div>';
+      return '<div class="' + cls + '"><span>' + o + '</span>' + (note ? '<span class="note">' + note + '</span>' : '') + '</div>';
     }).join('');
     return '<div class="qblock" data-st="' + r.st + '" id="rq' + r.i + '"><div class="qhead"><div class="qno num">' + (r.i + 1) + '.</div><div class="qtext">' + q.q + '</div></div><div class="opts">' + opts + '</div></div>';
   }).join('') + '</div>';
@@ -172,3 +171,22 @@ function examTitleParts(ex, info) {
   const subj = ex.chapters.map(p => info[p] ? info[p].subject : '').filter((v, i, a) => v && a.indexOf(v) === i);
   return subj.join(', ');
 }
+
+
+/* ---- আলো/অন্ধকার মোড ---- */
+(function () {
+  const KEY = 'mcq.theme';
+  function saved() { try { return localStorage.getItem(KEY); } catch (e) { return null; } }
+  function current() { return saved() || (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function apply(t) { document.documentElement.setAttribute('data-theme', t); const b = document.getElementById('themeBtn'); if (b) b.textContent = t === 'dark' ? '☀ Light' : '☾ Dark'; }
+  apply(current());
+  window.mountThemeButton = function () {
+    if (document.getElementById('themeBtn')) return;
+    const b = document.createElement('button');
+    b.id = 'themeBtn'; b.className = 'btn sm'; b.type = 'button';
+    
+    b.onclick = function () { const t = current() === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(KEY, t); } catch (e) {} apply(t); };
+    const w = document.createElement('div'); w.className = 'themebar'; w.appendChild(b); document.body.insertBefore(w, document.body.firstChild); apply(current());
+  };
+  document.addEventListener('DOMContentLoaded', window.mountThemeButton);
+})();
