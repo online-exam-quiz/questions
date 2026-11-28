@@ -37,7 +37,7 @@ async function login(roll, pw, remember) {
   try { r = await api({ action: 'login', roll: roll, pw: pw }); } catch (e) { return 'ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'; }
   if (!r.ok) return r.error || 'ঢোকা যায়নি।';
   ME = { roll: roll, pw: pw, name: r.name, levels: r.levels };
-  if (remember) store.set(CRED_KEY, { roll: roll, pw: pw }); else store.del(CRED_KEY);
+  if (remember) { store.set(CRED_KEY, { roll: roll, pw: pw }); store.set('mcq.me', ME); } else { store.del(CRED_KEY); store.del('mcq.me'); }
   try { INDEX = await bankIndex(); INFO = chapterInfo(INDEX); INDEX.levels.forEach(l => { LEVEL[l.id] = l.name; l.subjects.forEach(s => { SUBJ[s.id] = s.name; }); }); } catch (e) { /* তালিকা না এলে নাম কম দেখাবে */ }
   trySend();
   shell('exam');
@@ -45,7 +45,7 @@ async function login(roll, pw, remember) {
 }
 
 function logout() {
-  store.del(CRED_KEY); ME = null; showLogin();
+  store.del(CRED_KEY); store.del('mcq.me'); ME = null; showLogin();
 }
 
 /* ---------- কাঠামো ---------- */
@@ -120,10 +120,14 @@ async function showExams() {
 async function loadExams() {
   const host = $('#exl');
   if (!host) return;
+  const ck = 'mcq.exl.' + ME.roll;
+  if (!EXAMS.length) { const c = store.get(ck, null); if (c) { EXAMS = c; paintExams(host); } }
   let r;
   try { r = await api({ action: 'exams', roll: ME.roll, pw: ME.pw }); } catch (e) { if (!EXAMS.length) host.innerHTML = '<p class="empty">ইন্টারনেট সংযোগ নেই। সংযোগ ফিরলে আবার চেষ্টা করুন।</p>'; return; }
   if (!r.ok) { host.innerHTML = '<p class="empty">' + esc(r.error) + '</p>'; return; }
   EXAMS = r.exams;
+  store.set(ck, EXAMS);
+  prefetchBank();
   // সময় পেরিয়ে যাওয়া অসমাপ্ত পরীক্ষা নিজে জমা করা
   for (const e of EXAMS) {
     if (e.my && e.my.status === 'started') {
@@ -131,6 +135,14 @@ async function loadExams() {
       if (s && s.deadline <= nowMs()) await finishStored(s);
     }
   }
+  paintExams(host);
+}
+
+function prefetchBank() {
+  EXAMS.forEach(e => { const st = examState(e); if (st === 'open' || st === 'resume') (e.chapters || []).forEach(p => { try { chapterFile(p).catch(() => {}); } catch (x) { /* পরে চেষ্টা হবে */ } }); });
+}
+
+function paintExams(host) {
   const groups = { open: [], soon: [], past: [] };
   EXAMS.forEach(e => {
     const st = examState(e);
@@ -383,9 +395,19 @@ function showProfile() {
 /* ---------- শুরু ---------- */
 (async function init() {
   const c = store.get(CRED_KEY, null);
-  if (c) {
+  const me = store.get('mcq.me', null);
+  if (c && me && me.roll === c.roll) {
+    ME = me;
+    shell('exam');
+    bankIndex().then(ix => { INDEX = ix; INFO = chapterInfo(ix); ix.levels.forEach(l => { LEVEL[l.id] = l.name; l.subjects.forEach(x => { SUBJ[x.id] = x.name; }); }); const h = $('#exl'); if (h && tab === 'exam' && !exam) paintExams(h); }).catch(() => {});
+    trySend();
+    api({ action: 'login', roll: c.roll, pw: c.pw }).then(r => { if (r && r.ok === false && r.error) { logout(); } }).catch(() => {});
+  } else if (c) {
     root.innerHTML = '<div class="login"><p class="muted">লোড হচ্ছে...</p></div>';
     const r = await login(c.roll, c.pw, true);
     if (r !== true) showLogin(r);
   } else showLogin();
 })();
+
+/* সার্ভার ঘুমিয়ে থাকলে আগেই জাগিয়ে রাখা */
+try { fetch(CFG.API_URL + '?action=ping', { mode: 'no-cors' }); } catch (e) { /* কিছু না */ }
