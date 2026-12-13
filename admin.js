@@ -97,6 +97,60 @@ function drawExamList() {
 }
 
 /* ---- নতুন পরীক্ষা ---- */
+function usedSet() {
+  const used = new Set();
+  EXAMS.filter(e => e.status !== 'cancelled').forEach(e => e.qids.forEach(k => { const [ci, n] = k.split('.'); if (e.chapters[ci]) used.add(e.chapters[ci] + '#' + n); }));
+  return used;
+}
+
+/* অধ্যায়ের সব প্রশ্ন দেখে টিক দিয়ে বাছাই। বাছা প্রশ্নের "ci.n" তালিকা ফেরত দেয়; বাতিল করলে undefined */
+function pickDialog(paths, current, used) {
+  return new Promise(async res => {
+    const d = dialog('<h3>প্রশ্ন বাছাই করুন</h3>' +
+      '<div class="toolbar" style="margin-bottom:8px"><input class="input" id="pq" placeholder="প্রশ্ন খুঁজুন…" style="flex:1;min-width:140px">' +
+      '<button class="btn sm" type="button" id="pAll">সব বাছো</button><button class="btn sm" type="button" id="pNone">কিছুই না</button>' +
+      '<button class="btn sm" type="button" id="pNew">শুধু নতুন</button></div>' +
+      '<p class="small muted" id="pc" style="margin-bottom:6px"></p>' +
+      '<div id="pl" style="max-height:58vh;overflow:auto"><p class="empty">প্রশ্ন নামছে…</p></div>' +
+      '<div class="row"><button class="btn" type="button" id="pX">বাদ দাও</button><button class="btn primary" type="button" id="pOk">এই প্রশ্নগুলো নিন</button></div>');
+    d.style.maxWidth = 'min(96vw, 760px)';
+    let done = false;
+    d.addEventListener('close', () => { if (!done) res(undefined); });
+    $('#pX', d).onclick = () => d.close();
+    let maps;
+    try { maps = await Promise.all(paths.map(chapterFile)); }
+    catch (e) { $('#pl', d).innerHTML = '<p class="empty">প্রশ্ন নামানো যায়নি।</p>'; return; }
+    const keys = [], cur = new Set(current || []);
+    let html = '';
+    paths.forEach((p, ci) => {
+      const total = INFO[p].count;
+      for (let n = 1; n <= total; n++) {
+        const q = maps[ci] && maps[ci][n]; if (!q) continue;
+        const k = ci + '.' + n; keys.push(k);
+        const isUsed = used.has(p + '#' + n);
+        html += '<label class="qblock pk" data-k="' + k + '" data-new="' + (isUsed ? 0 : 1) + '" style="display:block;cursor:pointer">' +
+          '<div class="qhead"><input type="checkbox" value="' + k + '"' + (cur.has(k) ? ' checked' : '') + ' style="width:20px;height:20px;margin-right:6px;flex:none">' +
+          '<span class="qno">' + esc(INFO[p].name.split(':')[0]) + ' · প্র.' + n + '</span>' +
+          (isUsed ? ' <span class="tag">আগে ব্যবহার হয়েছে</span>' : '') + '</div>' +
+          '<div class="qtext" style="margin:6px 0">' + q.q + '</div>' +
+          q.o.map((o, i) => '<div class="opt' + (i === q.a ? ' right' : '') + '">' + o + '</div>').join('') + '</label>';
+      }
+    });
+    $('#pl', d).innerHTML = html || '<p class="empty">কোনো প্রশ্ন নেই।</p>';
+    const boxes = () => $$('#pl input', d);
+    const upd = () => { $('#pc', d).textContent = boxes().filter(b => b.checked).length + 'টি বাছা হয়েছে (মোট ' + keys.length + 'টি)'; };
+    $('#pl', d).onchange = upd; upd();
+    $('#pAll', d).onclick = () => { boxes().forEach(b => { if (!b.closest('label').hidden) b.checked = true; }); upd(); };
+    $('#pNone', d).onclick = () => { boxes().forEach(b => { b.checked = false; }); upd(); };
+    $('#pNew', d).onclick = () => { boxes().forEach(b => { b.checked = b.closest('label').dataset.new === '1'; }); upd(); };
+    $('#pq', d).oninput = ev => {
+      const t = ev.target.value.trim().toLowerCase();
+      $$('#pl label', d).forEach(l => { l.hidden = !!t && !l.textContent.toLowerCase().includes(t); });
+    };
+    $('#pOk', d).onclick = () => { done = true; res(boxes().filter(b => b.checked).map(b => b.value)); d.close(); };
+  });
+}
+
 function examForm() {
   const lv = INDEX.levels.filter(l => l.subjects.length);
   if (!lv.length) { toast('প্রশ্নভান্ডারে এখনো কোনো প্রশ্ন নেই।'); return; }
@@ -105,6 +159,7 @@ function examForm() {
     '<label class="field"><span>শ্রেণি</span><select class="input" id="lvl">' + lv.map(l => '<option value="' + l.id + '">' + esc(l.name) + '</option>').join('') + '</select></label>' +
     '<label class="field"><span>বিষয়</span><select class="input" id="sbj"></select></label></div>' +
     '<div class="field"><span>অধ্যায় (এক বা একাধিক)</span><div class="chapters" id="chs"></div></div>' +
+    '<div class="field"><button class="btn" type="button" id="pickBtn">প্রশ্ন দেখে নিজে বাছাই করুন</button> <span class="small muted" id="pickSt">না বাছলে নিজে থেকে এলোমেলো প্রশ্ন বসবে।</span></div>' +
     '<div class="grid2"><label class="field"><span>কয়টি প্রশ্ন</span><input class="input num" id="cnt" type="number" min="1" value="30"></label>' +
     '<div class="field"><span>&nbsp;</span><label class="check"><input type="checkbox" id="all"> অধ্যায়ের সবগুলো প্রশ্ন</label></div>' +
     '<label class="field"><span>পরীক্ষার সময় (মিনিট)</span><input class="input num" id="min" type="number" min="1" value="30"></label>' +
@@ -113,7 +168,8 @@ function examForm() {
     '<label class="field"><span>ঢোকা যাবে — শেষ</span><input class="input" id="to" type="datetime-local" value="' + msToLocal(start + 3600000) + '" required></label></div>' +
     '<p class="small muted" style="margin-bottom:10px">ছাত্র শেষ সময়ের আগে ঢুকলে সে পুরো ' + 'পরীক্ষার সময়' + ' পাবে।</p>' +
     '<p class="msg" id="emsg" role="alert"></p><div style="display:flex;gap:10px"><button class="btn primary" type="submit">পরীক্ষা তৈরি ও প্রকাশ</button><button class="btn" type="button" id="cx">বাদ দাও</button></div></form>';
-  let titleEdited = false;
+  let titleEdited = false, manual = null;
+  const pickStatus = () => { $('#pickSt').textContent = manual ? '✓ আপনার বাছা ' + manual.length + 'টি প্রশ্ন থাকবে।' : 'না বাছলে নিজে থেকে এলোমেলো প্রশ্ন বসবে।'; $('#cnt').disabled = !!manual || $('#all').checked; $('#all').disabled = !!manual; };
   const fillSubj = () => {
     const l = INDEX.levels.find(x => x.id === $('#lvl').value);
     $('#sbj').innerHTML = l.subjects.map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('');
@@ -132,12 +188,18 @@ function examForm() {
     $('#ttl').value = s.name + (ch.length ? ' — ' + ch.join(', ') : '');
   };
   $('#lvl').onchange = fillSubj; $('#sbj').onchange = fillCh;
-  $('#chs').onchange = () => { autoTitle(); syncAll(); };
+  $('#chs').onchange = () => { manual = null; autoTitle(); syncAll(); pickStatus(); };
+  $('#pickBtn').onclick = async () => {
+    const paths = picked();
+    if (!paths.length) { toast('আগে অধ্যায় বাছুন।'); return; }
+    const r = await pickDialog(paths, manual, usedSet());
+    if (r) { manual = r.length ? r : null; pickStatus(); }
+  };
   $('#ttl').oninput = () => { titleEdited = true; };
-  const syncAll = () => { if ($('#all').checked) $('#cnt').value = picked().reduce((n, p) => n + INFO[p].count, 0) || ''; $('#cnt').disabled = $('#all').checked; };
+  const syncAll = () => { if ($('#all').checked) $('#cnt').value = picked().reduce((n, p) => n + INFO[p].count, 0) || ''; $('#cnt').disabled = $('#all').checked || !!manual; };
   $('#all').onchange = syncAll;
   $('#cx').onclick = () => { $('#form').innerHTML = ''; };
-  fillSubj();
+  fillSubj(); pickStatus();
   $('#ef').onsubmit = async ev => {
     ev.preventDefault();
     const msg = $('#emsg'); msg.className = 'msg';
@@ -148,13 +210,18 @@ function examForm() {
     if (!(minutes > 0)) { msg.textContent = 'পরীক্ষার সময় দিন।'; return; }
     const pool = [];
     paths.forEach((p, ci) => { for (let n = 1; n <= INFO[p].count; n++) pool.push({ ci: ci, n: n, p: p }); });
-    const want = $('#all').checked ? pool.length : Math.min(Number($('#cnt').value) || 0, pool.length);
-    if (want < 1) { msg.textContent = 'প্রশ্নসংখ্যা দিন।'; return; }
-    // আগের পরীক্ষায় ব্যবহার হওয়া প্রশ্ন যতটা পারা যায় এড়ানো
-    const used = new Set();
-    EXAMS.filter(e => e.status !== 'cancelled').forEach(e => e.qids.forEach(k => { const [ci, n] = k.split('.'); if (e.chapters[ci]) used.add(e.chapters[ci] + '#' + n); }));
-    const fresh = shuffle(pool.filter(x => !used.has(x.p + '#' + x.n))), old = shuffle(pool.filter(x => used.has(x.p + '#' + x.n)));
-    const chosen = fresh.concat(old).slice(0, want);
+    const used = usedSet();
+    let chosen;
+    if (manual) {
+      chosen = manual.map(k => { const [ci, n] = k.split('.').map(Number); return { ci: ci, n: n, p: paths[ci] }; });
+    } else {
+      const want0 = $('#all').checked ? pool.length : Math.min(Number($('#cnt').value) || 0, pool.length);
+      if (want0 < 1) { msg.textContent = 'প্রশ্নসংখ্যা দিন।'; return; }
+      // আগের পরীক্ষায় ব্যবহার হওয়া প্রশ্ন যতটা পারা যায় এড়ানো
+      const fresh = shuffle(pool.filter(x => !used.has(x.p + '#' + x.n))), old = shuffle(pool.filter(x => used.has(x.p + '#' + x.n)));
+      chosen = fresh.concat(old).slice(0, want0);
+    }
+    const want = chosen.length;
     const freshN = chosen.filter(x => !used.has(x.p + '#' + x.n)).length;
     const ok = await confirmBox('পরীক্ষা প্রকাশ করবেন?', '<p><b>' + esc($('#ttl').value) + '</b></p><p class="muted">' + want + ' প্রশ্ন (' + freshN + 'টি নতুন, ' + (want - freshN) + 'টি আগের পরীক্ষায় এসেছিল) · ' + minutes + ' মিনিট</p><p class="muted">' +
       fmtDT(from) + ' থেকে ' + fmtDT(to) + ' পর্যন্ত ঢোকা যাবে।</p>', 'প্রকাশ করো', 'ফিরে যাও');
