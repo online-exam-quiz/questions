@@ -265,7 +265,7 @@ function drawExamList() {
     return '<tr><td><b>' + esc(e.title) + '</b><div class="small muted">' + esc(subjName(e.subject)) + ' · ' + e.count + ' questions · ' + e.minutes + ' min</div><div class="small muted">' + settingsText(e) + '</div></td>' +
       '<td class="small">' + fmtDT(e.from) + '<br>to ' + fmtDT(e.to) + '</td><td><span class="tag ' + st[0] + '">' + st[1] + '</span></td>' +
       '<td class="num">' + e.counts.submitted + ' / ' + e.counts.started + '</td><td class="actions">' +
-      '<button class="btn sm" data-a="res" data-id="' + e.id + '">Results</button><button class="btn sm" data-a="q" data-id="' + e.id + '">Questions</button>' +
+      '<button class="btn sm" data-a="res" data-id="' + e.id + '">Results</button><button class="btn sm" data-a="q" data-id="' + e.id + '">Questions</button><button class="btn sm" data-a="pp" data-id="' + e.id + '">Question Paper</button>' +
       '<button class="btn sm" data-a="edit" data-id="' + e.id + '">Edit time</button>' +
       '<button class="btn sm ' + (e.status === 'cancelled' ? '' : 'danger') + '" data-a="cancel" data-id="' + e.id + '">' + (e.status === 'cancelled' ? 'Restore' : 'Cancel') + '</button></td></tr>';
   }).join('') + '</tbody></table></div>';
@@ -275,6 +275,7 @@ function drawExamList() {
     const e = EXAMS.find(x => x.id === b.dataset.id);
     if (b.dataset.a === 'res') { resultsSel = { mode: 'exam', id: e.id }; go('#/results'); }
     else if (b.dataset.a === 'q') showQuestions(e);
+    else if (b.dataset.a === 'pp') paperDialog(e);
     else if (b.dataset.a === 'edit') editExam(e);
     else cancelExam(e);
   };
@@ -289,6 +290,42 @@ async function showQuestions(e) {
     $$('.legend,.omr,.review-buttons', d).forEach(x => x.remove());
   } catch (err) { $('#qv', d).innerHTML = '<p class="empty">Could not load the questions.</p>'; }
 }
+/* ---- printable question paper (PDF through the browser's Print → Save as PDF) ---- */
+function paperDialog(e) {
+  const d = dialog('<h3>Question Paper</h3><p class="muted small">' + esc(e.title) + ' · ' + e.count + ' questions</p>' +
+    '<p style="margin:12px 0"><button class="pill sm" data-m="q" style="width:100%">Questions only (for students)</button></p>' +
+    '<p style="margin:12px 0"><button class="btn block" data-m="a" style="min-height:46px">Questions with answers (correct answer in red)</button></p>' +
+    '<p class="small muted">A page will open. Tap "Print / Save as PDF" and choose "Save as PDF" as the printer.</p><div class="row"><button class="btn" data-x="1">Close</button></div>');
+  d.onclick = ev => {
+    if (ev.target.closest('[data-x]')) d.close();
+    const b = ev.target.closest('[data-m]');
+    if (b) { d.close(); openPaper(e, b.dataset.m === 'a'); }
+  };
+}
+async function openPaper(e, withAns) {
+  toast('Preparing the paper...');
+  let items;
+  try { items = (await resolveQuestions(e.chapters, e.qids)).filter(x => x.q); } catch (err) { toast('Could not load the questions.'); return; }
+  const L = ['ⓐ', 'ⓑ', 'ⓒ', 'ⓓ'];
+  const chs = e.chapters.map(chName).join(' · ');
+  const hrs = e.minutes >= 60 ? bnDigits(Math.floor(e.minutes / 60)) + ' ঘণ্টা' + (e.minutes % 60 ? ' ' + bnDigits(e.minutes % 60) + ' মিনিট' : '') : bnDigits(e.minutes) + ' মিনিট';
+  const full = bnDigits(fmtMarks(e.full != null ? e.full : items.length * e.mpq));
+  const notes = ['প্রতিটি প্রশ্নের মান ' + bnDigits(fmtMarks(e.mpq))];
+  if (e.neg > 0) notes.push('প্রতিটি ভুল উত্তরের জন্য ' + bnDigits(fmtMarks(e.neg)) + ' নম্বর কাটা যাবে');
+  const body = items.map((x, i) => '<div class="pq"><div class="pt"><span>' + bnDigits(i + 1) + '.</span><span>' + x.q.q + '</span></div>' +
+    x.q.o.map((o, k) => '<div class="po' + (withAns && k === x.q.a ? ' ans' : '') + '"><span>' + L[k] + '</span><span>' + o + '</span></div>').join('') + '</div>').join('');
+  const old = $('#paper'); if (old) old.remove();
+  const el = document.createElement('div'); el.id = 'paper';
+  el.innerHTML = '<div class="ptool"><span>' + (withAns ? 'Question paper with answers' : 'Question paper') + '</span><button class="btn sm" id="pPrint">Print / Save as PDF</button><button class="btn sm" id="pClose">Close</button></div>' +
+    '<div class="sheet"><div class="phead"><div class="t">' + esc(e.title) + '</div><div class="s">' + esc(chs) + '</div></div>' +
+    '<div class="pbar"><span>সময়: ' + hrs + '</span><span>পূর্ণমান: ' + full + '</span></div>' +
+    '<div class="pnote">' + esc(notes.join(' · ')) + (withAns ? ' · (উত্তরসহ)' : '') + '</div><div class="cols">' + body + '</div></div>';
+  document.body.appendChild(el);
+  document.title = e.title + (withAns ? ' (Answers)' : '');
+  $('#pClose', el).onclick = () => { el.remove(); document.title = 'Teacher - Exams'; };
+  $('#pPrint', el).onclick = () => window.print();
+}
+
 function editExam(e) {
   const d = dialog('<h3>Edit exam</h3><form id="xf"><label class="field"><span>Title</span><input class="input" id="t" value="' + esc(e.title) + '"></label>' +
     '<label class="field"><span>Students can enter — from</span><input class="input" id="f" type="datetime-local" value="' + msToLocal(e.from) + '"></label>' +
