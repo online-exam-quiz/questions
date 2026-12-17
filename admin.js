@@ -2,7 +2,7 @@
 /* Teacher (admin) page */
 const root = $('#root');
 const APW_KEY = 'mcq.apw';
-let APW = '', INDEX = null, INFO = {}, LEVEL = {};
+let APW = '', INDEX = null, INFO = {}, LEVEL = {}, ME = { role: 'master', name: 'Admin', levels: null };
 let EXAMS = [], STUDENTS = [];
 let createSel = { level: '', subject: '', paths: [] };
 let resultsSel = null;
@@ -10,6 +10,7 @@ let resultsSel = null;
 const A = (action, p) => api(Object.assign({ action: action, apw: APW }, p || {}));
 const levelsOf = s => (s.levels ? s.levels.split(',').map(x => x.trim()).filter(Boolean) : []);
 const levelText = s => levelsOf(s).map(x => LEVEL[x] || x).join(', ') || 'All levels';
+const defLevel = () => (INDEX.levels.some(l => l.id === 'hsc') ? 'hsc' : INDEX.levels[0].id);
 const pctOf = (m, f) => (f > 0 ? Math.round((m / f) * 100) : 0);
 const chName = p => (INFO[p] ? INFO[p].name : p);
 
@@ -21,7 +22,7 @@ function applyIndex(ix) {
 /* ---------- login ---------- */
 function showLogin(msg) {
   document.body.classList.add('login-page');
-  root.innerHTML = '<div class="login"><div class="lbox"><h1>TEACHER LOGIN</h1><form id="lf"><input class="input" id="apw" type="password" placeholder="Admin password" autocomplete="current-password" required>' +
+  root.innerHTML = '<div class="login"><div class="lbox"><h1>TEACHER LOGIN</h1><form id="lf"><input class="input" id="apw" type="password" placeholder="Password" autocomplete="current-password" required>' +
     '<p class="msg" id="lmsg" role="alert">' + esc(msg || '') + '</p><button class="pill" type="submit">Login</button></form></div></div>';
   $('#lf').onsubmit = async e => {
     e.preventDefault();
@@ -36,7 +37,10 @@ async function enter(pw) {
   try { r = await A('a_ping'); } catch (e) { return 'Please check your internet connection and try again.'; }
   if (!r.ok) { APW = ''; try { sessionStorage.removeItem(APW_KEY); } catch (e) { /* ok */ } return r.error || 'Could not log in.'; }
   try { sessionStorage.setItem(APW_KEY, pw); } catch (e) { /* ok */ }
+  ME = { role: r.role || 'master', name: r.name || 'Admin', levels: r.levels || null };
   try { applyIndex(await bankIndex()); } catch (e) { return 'The question bank list (bank-index.json) was not found.'; }
+  if (ME.levels) INDEX.levels = INDEX.levels.filter(l => ME.levels.indexOf(l.id) >= 0);
+  if (!INDEX.levels.length) { APW = ''; return 'No level is assigned to this login. Please ask the main admin.'; }
   document.body.classList.remove('login-page');
   if (!location.hash) history.replaceState(null, '', '#/dashboard');
   route();
@@ -44,11 +48,12 @@ async function enter(pw) {
 }
 
 /* ---------- shell ---------- */
-const MENU = [['#/dashboard', 'Dashboard', 'home'], ['#/create', 'Create Exam', 'plus'], ['#/exams', 'Exams', 'list'], ['#/students', 'Students', 'people'], ['#/results', 'Results', 'perf'], ['#/notice', 'Send Notice', 'send']];
+const MENU0 = [['#/dashboard', 'Dashboard', 'home'], ['#/create', 'Create Exam', 'plus'], ['#/exams', 'Exams', 'list'], ['#/students', 'Students', 'people'], ['#/results', 'Results', 'perf'], ['#/notice', 'Send Notice', 'send']];
+const menuItems = () => (ME.role === 'master' ? MENU0.concat([['#/teachers', 'Teachers', 'people']]) : MENU0);
 function page(title, body, cur) {
   document.title = 'Teacher - ' + title;
-  root.innerHTML = '<aside class="side" id="side"><div class="side-head"><span>Teacher</span><button class="ibtn" id="closeMenu" aria-label="Close menu">' + IC.close + '</button></div>' +
-    MENU.map(m => '<button class="mi" data-h="' + m[0] + '"' + (m[0] === cur ? ' aria-current="page"' : '') + '><span class="ico">' + IC[m[2]] + '</span>' + m[1] + '</button>').join('') +
+  root.innerHTML = '<aside class="side" id="side"><div class="side-head"><span>' + (ME.role === 'master' ? 'Teacher' : esc(ME.name)) + '</span><button class="ibtn" id="closeMenu" aria-label="Close menu">' + IC.close + '</button></div>' +
+    menuItems().map(m => '<button class="mi" data-h="' + m[0] + '"' + (m[0] === cur ? ' aria-current="page"' : '') + '><span class="ico">' + IC[m[2]] + '</span>' + m[1] + '</button>').join('') +
     '<button class="mi" id="modeBtn"><span class="ico">' + IC.mode + '</span>Mode<span class="val">' + (themeCurrent() === 'dark' ? 'Dark' : 'Light') + '</span></button>' +
     '<button class="mi" id="outBtn"><span class="ico">' + IC.out + '</span>Logout</button></aside><div class="scrim" id="scrim" hidden></div>' +
     '<div class="content"><header class="topbar"><button class="ibtn" id="menuBtn" aria-label="Open menu">' + IC.menu + '</button><div class="ptitle">' + esc(title) + '</div></header><main class="main wide" id="main">' + body + '</main></div>';
@@ -64,7 +69,7 @@ function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function route() {
   if (!APW) return;
   const n = (location.hash.match(/^#\/([a-z]+)/) || [])[1] || 'dashboard';
-  ({ dashboard: pageDashboard, create: pageCreate, exams: pageExams, students: pageStudents, results: pageResults, notice: pageNotice }[n] || pageDashboard)();
+  ({ dashboard: pageDashboard, create: pageCreate, exams: pageExams, students: pageStudents, results: pageResults, notice: pageNotice, teachers: ME.role === 'master' ? pageTeachers : pageDashboard }[n] || pageDashboard)();
 }
 window.addEventListener('hashchange', route);
 
@@ -354,7 +359,7 @@ async function cancelExam(e) {
 async function pageStudents() {
   page('Students', '<div class="card-form"><h3 style="margin-bottom:10px">Add a student</h3><form id="af"><div class="grid2">' +
     '<label class="field"><span>Roll</span><input class="input" id="r" required></label><label class="field"><span>Name</span><input class="input" id="n" required></label></div>' +
-    '<div class="field"><span>Level</span><div id="lv" style="display:flex;gap:16px;flex-wrap:wrap">' + INDEX.levels.map(l => '<label class="check"><input type="checkbox" value="' + l.id + '"' + (l.id === 'hsc' ? ' checked' : '') + '> ' + esc(l.name) + '</label>').join('') + '</div></div>' +
+    '<div class="field"><span>Level</span><div id="lv" style="display:flex;gap:16px;flex-wrap:wrap">' + INDEX.levels.map(l => '<label class="check"><input type="checkbox" value="' + l.id + '"' + (l.id === defLevel() ? ' checked' : '') + '> ' + esc(l.name) + '</label>').join('') + '</div></div>' +
     '<p class="msg" id="am" role="alert"></p><button class="btn primary" type="submit">Add</button> <button class="btn" type="button" id="bulkBtn">Add many at once</button></form></div>' +
     '<div class="toolbar"><input class="input" id="srch" placeholder="Search name or roll"></div><div id="sl"><p class="empty">Loading...</p></div>', '#/students');
   const lvls = () => $$('#lv input:checked').map(i => i.value).join(',');
@@ -364,7 +369,7 @@ async function pageStudents() {
     const r = await A('a_addstudent', { roll: $('#r').value.trim(), name: $('#n').value.trim(), levels: lvls() });
     if (!r.ok) { $('#am').textContent = r.error; return; }
     if (!r.added.length) { $('#am').textContent = 'This roll already exists.'; return; }
-    $('#am').textContent = ''; $('#af').reset(); $$('#lv input').forEach(i => { i.checked = i.value === 'hsc'; });
+    $('#am').textContent = ''; $('#af').reset(); $$('#lv input').forEach(i => { i.checked = i.value === defLevel(); });
     showCodes(r.added, r.skipped); loadStudents();
   };
   $('#bulkBtn').onclick = () => bulkAdd(lvls);
@@ -613,12 +618,76 @@ async function loadNotices() {
   const nm = {}; STUDENTS.forEach(s => { nm[s.roll] = s.name; });
   $('#nl').innerHTML = r.notices.length ? r.notices.map(n => {
     const to = n.to === 'all' ? 'All students' : n.to.split(',').map(x => nm[x] ? nm[x] + ' (' + x + ')' : x).join(', ');
-    return '<div class="notice"><div class="row1" style="display:flex;justify-content:space-between;gap:10px"><h3>' + esc(n.title) + '</h3><button class="btn sm danger" data-del="' + esc(n.id) + '">Delete</button></div><div class="when">' + fmtDT(n.at) + ' · To: ' + esc(to) + '</div><p>' + esc(n.message) + '</p></div>';
+    return '<div class="notice"><div class="row1" style="display:flex;justify-content:space-between;gap:10px"><h3>' + esc(n.title) + '</h3><button class="btn sm danger" data-del="' + esc(n.id) + '">Delete</button></div><div class="when">' + fmtDT(n.at) + ' · To: ' + esc(to) + (ME.role === 'master' && n.by ? ' · By: ' + esc(n.by) : '') + '</div><p>' + esc(n.message) + '</p></div>';
   }).join('') : '<p class="empty">No notices sent yet.</p>';
   $('#nl').onclick = async ev => {
     const b = ev.target.closest('[data-del]'); if (!b) return;
     if (!(await confirmBox('Delete this notice?', '<p class="muted">Students will no longer see it.</p>', 'Delete', 'Cancel'))) return;
     const d = await A('a_notice_del', { id: b.dataset.del }); if (d.ok) { toast('Deleted.'); loadNotices(); } else toast(d.error);
+  };
+}
+
+/* =========================================================
+   Teachers (master only)
+   ========================================================= */
+let TEACHERS = [];
+async function pageTeachers() {
+  page('Teachers', '<div class="card-form"><h3 style="margin-bottom:6px">Add a teacher</h3><p class="small muted" style="margin-bottom:10px">The teacher logs in on this same page with the password below and can only use the levels you pick.</p><form id="tf"><div class="grid2">' +
+    '<label class="field"><span>Name</span><input class="input" id="tn" required></label><label class="field"><span>Password (leave empty to make one)</span><input class="input" id="tp" autocomplete="off"></label></div>' +
+    '<div class="field"><span>Levels this teacher can use</span><div id="tl" style="display:flex;gap:16px;flex-wrap:wrap">' + INDEX.levels.map(l => '<label class="check"><input type="checkbox" value="' + l.id + '"> ' + esc(l.name) + '</label>').join('') + '</div></div>' +
+    '<p class="msg" id="tm" role="alert"></p><button class="btn primary" type="submit">Add teacher</button></form></div><h3 style="margin:18px 0 8px">Teachers</h3><div id="tlist"><p class="empty">Loading...</p></div>', '#/teachers');
+  $('#tf').onsubmit = async e => {
+    e.preventDefault();
+    const lv = $$('#tl input:checked').map(i => i.value).join(',');
+    if (!lv) { $('#tm').textContent = 'Pick at least one level.'; return; }
+    const r = await A('a_addteacher', { name: $('#tn').value.trim(), pw: $('#tp').value.trim(), levels: lv });
+    if (!r.ok) { $('#tm').textContent = r.error; return; }
+    $('#tm').textContent = ''; $('#tf').reset(); teacherCode(r.name, r.password); loadTeachers();
+  };
+  loadTeachers();
+}
+function teacherCode(name, pw) {
+  const d = dialog('<h3>Teacher password</h3><p class="small muted">Give this to ' + esc(name) + '. It works on this same teacher login page.</p><p style="font-size:1.6rem;margin:12px 0" class="code"><b>' + esc(pw) + '</b></p><div class="row"><button class="btn" data-c="1">Copy</button><button class="btn primary" data-x="1">OK</button></div>');
+  d.onclick = async ev => {
+    if (ev.target.closest('[data-x]')) d.close();
+    if (ev.target.closest('[data-c]')) { try { await navigator.clipboard.writeText(pw); toast('Copied.'); } catch (x) { toast('Could not copy.'); } }
+  };
+}
+async function loadTeachers() {
+  let r;
+  try { r = await A('a_teachers'); } catch (e) { $('#tlist').innerHTML = '<p class="empty">No internet connection.</p>'; return; }
+  if (!r.ok) { $('#tlist').innerHTML = '<p class="empty">' + esc(r.error) + '</p>'; return; }
+  TEACHERS = r.teachers;
+  const host = $('#tlist');
+  if (!TEACHERS.length) { host.innerHTML = '<p class="empty">No other teachers yet. You (main admin) can use every level.</p>'; return; }
+  host.innerHTML = '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Levels</th><th>Password</th><th></th></tr></thead><tbody>' + TEACHERS.map(t =>
+    '<tr><td>' + esc(t.name) + (t.active ? '' : ' <span class="tag bad">blocked</span>') + '</td><td class="small">' + esc(levelText(t)) + '</td>' +
+    '<td><span class="code" data-code="' + esc(t.password) + '">••••••</span> <button class="btn sm" data-a="show" data-p="' + esc(t.password) + '">Show</button></td><td class="actions">' +
+    '<button class="btn sm" data-a="pw" data-p="' + esc(t.password) + '">New password</button><button class="btn sm" data-a="lv" data-p="' + esc(t.password) + '">Levels</button>' +
+    '<button class="btn sm" data-a="act" data-p="' + esc(t.password) + '">' + (t.active ? 'Block' : 'Unblock') + '</button><button class="btn sm danger" data-a="del" data-p="' + esc(t.password) + '">Delete</button></td></tr>').join('') + '</tbody></table></div>';
+  host.onclick = async ev => {
+    const b = ev.target.closest('button[data-a]'); if (!b) return;
+    const t = TEACHERS.find(x => x.password === b.dataset.p), a = b.dataset.a;
+    if (a === 'show') { const c = b.previousElementSibling; c.textContent = c.textContent.indexOf('•') === 0 ? c.dataset.code : '••••••'; return; }
+    if (a === 'pw') {
+      if (!(await confirmBox('Make a new password?', '<p>' + esc(t.name) + ' will no longer be able to use the old password.</p>', 'Make new', 'Cancel'))) return;
+      const r2 = await A('a_teacherpw', { pw0: t.password }); if (r2.ok) { teacherCode(t.name, r2.password); loadTeachers(); } else toast(r2.error);
+    } else if (a === 'lv') {
+      const cur = levelsOf(t);
+      const d = dialog('<h3>Levels for ' + esc(t.name) + '</h3><div style="display:grid;gap:4px;margin-top:8px">' + INDEX.levels.map(l => '<label class="check"><input type="checkbox" value="' + l.id + '"' + (cur.indexOf(l.id) >= 0 ? ' checked' : '') + '> ' + esc(l.name) + '</label>').join('') +
+        '</div><div class="row"><button class="btn" data-x="1">Cancel</button><button class="btn primary" data-ok="1">Save</button></div>');
+      d.onclick = async e2 => {
+        if (e2.target.closest('[data-x]')) d.close();
+        if (e2.target.closest('[data-ok]')) {
+          const v = $$('input:checked', d).map(i => i.value).join(','); if (!v) return;
+          const r2 = await A('a_teacherlevels', { pw0: t.password, levels: v }); if (r2.ok) { d.close(); loadTeachers(); } else toast(r2.error);
+        }
+      };
+    } else if (a === 'act') { const r2 = await A('a_teacheractive', { pw0: t.password, active: t.active ? 'no' : 'yes' }); if (r2.ok) loadTeachers(); }
+    else if (a === 'del') {
+      if (!(await confirmBox('Delete this teacher?', '<p>' + esc(t.name) + ' will not be able to log in. Exams and students they made stay.</p>', 'Delete', 'Cancel'))) return;
+      const r2 = await A('a_delteacher', { pw0: t.password }); if (r2.ok) { toast('Deleted.'); loadTeachers(); } else toast(r2.error);
+    }
   };
 }
 
