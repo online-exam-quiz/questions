@@ -160,8 +160,8 @@ function examCard(e, mode) {
       '<div class="info good">Marks: <b>' + fmtMarks(my.marks) + ' / ' + fmtMarks(e.full) + '</b> · Correct ' + my.correct + ' · Wrong ' + my.wrong + ' · Skipped ' + my.skipped + '</div>';
     btn = '<button class="pill" data-report="' + e.id + '">' + (mode === 'live' ? 'View Result' : 'Review') + '</button>';
   } else {
-    info = '<div class="info warn">You missed this exam</div>';
-    btn = '<button class="pill" data-qs="' + e.id + '">View Questions</button>';
+    if (e.reviewOpen) { info = '<div class="info warn">You missed this exam</div>'; btn = '<button class="pill" data-qs="' + e.id + '">View Questions</button>'; }
+    else { info = '<div class="info warn">You missed this exam. Questions will be shown when your teacher opens them.</div>'; }
   }
   return '<div class="ex"><div class="row1"><div><div class="lab">' + (mode === 'live' ? 'Live Exam' : 'Previous Exam') + '</div><h3>' + esc(e.title) + '</h3></div><span class="st' + stCls + '"><i></i>' + stTxt + '</span></div>' +
     '<dl><dt>Date &amp; Time</dt><dd>' + fmtRange(e.from, e.to) + '</dd><dt>Duration</dt><dd>' + e.minutes + ' min</dd><dt>Full Marks</dt><dd>' + fmtMarks(e.full) + (e.neg > 0 ? ' <span class="muted small">(−' + fmtMarks(e.neg) + ' per wrong answer)</span>' : '') + '</dd>' +

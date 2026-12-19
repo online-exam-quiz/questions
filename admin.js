@@ -268,13 +268,14 @@ function drawExamList() {
   $('#el').innerHTML = '<div class="table-wrap"><table><thead><tr><th>Exam</th><th>Schedule</th><th>Status</th><th>Submitted / Running</th><th></th></tr></thead><tbody>' + list.map(e => {
     const st = stateOf(e);
     return '<tr><td><b>' + esc(e.title) + '</b><div class="small muted">' + esc(subjName(e.subject)) + ' · ' + e.count + ' questions · ' + e.minutes + ' min</div><div class="small muted">' + settingsText(e) + '</div></td>' +
-      '<td class="small">' + fmtDT(e.from) + '<br>to ' + fmtDT(e.to) + '</td><td><span class="tag ' + st[0] + '">' + st[1] + '</span></td>' +
+      '<td class="small">' + fmtDT(e.from) + '<br>to ' + fmtDT(e.to) + '</td><td><span class="tag ' + st[0] + '">' + st[1] + '</span>' + (e.reviewOpen ? '<div class="small muted" style="margin-top:4px">Questions open to all</div>' : '') + '</td>' +
       '<td class="num">' + e.counts.submitted + ' / ' + e.counts.started + '</td><td class="actions">' +
       '<button class="btn sm" data-a="res" data-id="' + e.id + '">Results</button><button class="btn sm" data-a="q" data-id="' + e.id + '">Questions</button><button class="btn sm" data-a="pp" data-id="' + e.id + '">Question Paper</button>' +
+      (st[1] === 'Ended' ? '<button class="btn sm" data-a="rv" data-id="' + e.id + '">' + (e.reviewOpen ? 'Close questions' : 'Open questions for all') + '</button>' : '') +
       '<button class="btn sm" data-a="edit" data-id="' + e.id + '">Edit time</button>' +
       '<button class="btn sm ' + (e.status === 'cancelled' ? '' : 'danger') + '" data-a="cancel" data-id="' + e.id + '">' + (e.status === 'cancelled' ? 'Restore' : 'Cancel') + '</button></td></tr>';
   }).join('') + '</tbody></table></div>';
-  $('#el').onclick = ev => {
+  $('#el').onclick = async ev => {
     const b = ev.target.closest('button[data-a]');
     if (!b) return;
     const e = EXAMS.find(x => x.id === b.dataset.id);
@@ -282,7 +283,12 @@ function drawExamList() {
     else if (b.dataset.a === 'q') showQuestions(e);
     else if (b.dataset.a === 'pp') paperDialog(e);
     else if (b.dataset.a === 'edit') editExam(e);
-    else cancelExam(e);
+    else if (b.dataset.a === 'rv') {
+      const open = !e.reviewOpen;
+      if (open && !(await confirmBox('Open the questions for all?', '<p>Students who did not take this exam will also be able to see the questions and correct answers.</p>', 'Open', 'Cancel'))) return;
+      const r = await A('a_openreview', { id: e.id, open: open ? '1' : '0' });
+      if (r.ok) { e.reviewOpen = open; toast(open ? 'Questions are open to all students.' : 'Questions are closed again.'); drawExamList(); } else toast(r.error);
+    } else cancelExam(e);
   };
 }
 async function showQuestions(e) {
