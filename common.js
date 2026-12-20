@@ -77,6 +77,37 @@ function shuffle(a) {
   return r;
 }
 
+/* প্রশ্ন ও অপশন এলোমেলো করা — উদ্দীপক-ভিত্তিক প্রশ্নগুলো একসাথে (ক্রমানুসারে) থাকে */
+function stimOf_(h) {
+  const i = String(h || '').lastIndexOf('<br>');
+  return i < 0 ? '' : h.slice(0, i);
+}
+function sharedStim_(a, b) {
+  if (!a || !b) return false;
+  const x = String(a.q.q || ''), y = String(b.q.q || '');
+  let n = 0; const m = Math.min(x.length, y.length);
+  while (n < m && x[n] === y[n]) n++;
+  const p = x.slice(0, n), cut = p.lastIndexOf('<br>');
+  if (cut < 0) return false;
+  const pre = p.slice(0, cut).replace(/<[^>]*>/g, '').trim();
+  const hasImg = /<img/.test(p.slice(0, cut));
+  return pre.length >= 4 || hasImg;
+}
+function groupedOrder(items) {
+  const groups = []; let prev = null;
+  items.forEach(it => {
+    if (prev && prev.ci === it.ci && it.n === prev.n + 1 && sharedStim_(prev, it)) groups[groups.length - 1].push(it.key);
+    else groups.push([it.key]);
+    prev = it;
+  });
+  const out = []; shuffle(groups).forEach(g => g.forEach(k => out.push(k)));
+  return out;
+}
+function optPerm(q) {
+  const fixed = (q.o || []).some(t => /সবগুলো|সবকয়টি|কোনোটিই নয়|কোনটিই নয়|all of the above|none of the above/i.test(String(t).replace(/<[^>]*>/g, '')));
+  return fixed ? [0, 1, 2, 3] : shuffle([0, 1, 2, 3]);
+}
+
 /* ---- ডায়ালগ ---- */
 function dialog(html, cls) {
   const d = document.createElement('dialog');

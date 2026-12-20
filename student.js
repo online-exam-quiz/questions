@@ -341,10 +341,10 @@ async function doStart(e) {
   }
   const ex = r.exam;
   const items = (await resolveQuestions(ex.chapters, ex.qids)).filter(x => x.q);
-  const perm = {}; items.forEach(x => { perm[x.key] = shuffle([0, 1, 2, 3]); });
+  const perm = {}; items.forEach(x => { perm[x.key] = optPerm(x.q); });
   const s = { roll: ME.roll, id: e.id, title: ex.title, token: r.token, startedAt: r.startedAt || nowMs(), deadline: r.deadline, chapters: ex.chapters, qids: ex.qids,
     mpq: ex.mpq, neg: ex.neg, lock: !!ex.lock, full: ex.full, count: ex.count, minutes: ex.minutes, to: ex.to, subject: ex.subject,
-    order: shuffle(items.map(x => x.key)), perm: perm, answers: {} };
+    order: groupedOrder(items), perm: perm, answers: {} };
   store.set(sessKey(ME.roll, e.id), s);
   const tt = $('.toast'); if (tt) tt.hidden = true;
   replaceHash('#/exam/' + e.id);
