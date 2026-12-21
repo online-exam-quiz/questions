@@ -301,7 +301,7 @@ async function showNotes() {
     const seen = store.get('mcq.notesSeen.' + ME.roll, 0);
     const q = ($('#nq').value || '').trim().toLowerCase();
     const bind = () => {
-      $$('#nl .noteitem').forEach(b => { b.onclick = () => openNote(b.dataset.id); });
+      $$('#nl .noteitem').forEach(b => { b.onclick = () => go('#/note/' + encodeURIComponent(b.dataset.id)); });
       $$('#nl [data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
     };
     if (q) {
@@ -343,20 +343,20 @@ async function showNotes() {
   draw(); $('#nq').oninput = draw;
   await loadNotesS(); draw();
 }
-const driveUrl = n => 'https://drive.google.com/file/d/' + encodeURIComponent(n.file) + '/view';
-function openNote(id) {
-  const n = NOTES_S.find(x => x.id === id); if (!n) return;
-  const seenK = 'mcq.notesSeen.' + ME.roll; store.set(seenK, Math.max(store.get(seenK, 0), n.at || 0));
-  window.open(driveUrl(n), '_blank', 'noopener');
-}
 async function showNote(id) {
   page('Note', '<div id="nv"><p class="empty">Loading...</p></div>', '#/notes');
   let n = NOTES_S.find(x => x.id === id);
   if (!n) { await loadNotesS(); n = NOTES_S.find(x => x.id === id); }
   if (!n) { $('#nv').innerHTML = '<div class="empty">This note is not available.</div><p style="text-align:center"><button class="btn" id="nb">Back to Notes</button></p>'; $('#nb').onclick = () => go('#/notes'); return; }
-  $('#nv').innerHTML = '<div class="panel" style="text-align:center"><h3>' + esc(n.title) + '</h3>' + (n.chapter ? '<p class="muted">' + esc(n.chapter) + '</p>' : '') + '<p style="margin:14px 0"><button class="pill sm" id="no">Open note</button></p><button class="btn sm" id="nb">&larr; Back to Notes</button></div>';
-  $('#no').onclick = () => openNote(n.id);
-  $('#nb').onclick = () => go(notePath(n.level, n.subject || '_', n.chapter || '_'));
+  titleNow = n.title; document.title = n.title;
+  const seenK = 'mcq.notesSeen.' + ME.roll; const mx = Math.max.apply(null, NOTES_S.map(x => x.at)); store.set(seenK, Math.max(store.get(seenK, 0), mx));
+  const wm = esc(ME.name + ' · ' + ME.roll), cells = []; for (let i = 0; i < 40; i++) cells.push('<span>' + wm + '</span>');
+  $('#nv').innerHTML = '<div class="nvhead"><button class="btn sm" id="nb">&larr; Back</button><div class="nvt"><b>' + esc(n.title) + '</b>' + (n.chapter ? '<div class="small muted">' + esc(n.chapter) + '</div>' : '') + '</div>' +
+    (n.download ? '<a class="btn sm primary" href="https://drive.google.com/uc?export=download&id=' + encodeURIComponent(n.file) + '" target="_blank" rel="noopener">Download</a>' : '') + '</div>' +
+    '<div class="viewer" oncontextmenu="return false"><iframe src="https://drive.google.com/file/d/' + encodeURIComponent(n.file) + '/preview" title="' + esc(n.title) + '" allow="autoplay" referrerpolicy="no-referrer"></iframe>' +
+    '<div class="vblock"></div><div class="vwm" aria-hidden="true">' + cells.join('') + '</div></div>' +
+    '<p class="small muted" style="margin-top:8px">If the note does not load, check your internet and open it again.</p>';
+  $('#nb').onclick = () => { if (history.length > 1) history.back(); else go(notePath(n.level, n.subject || '_', n.chapter || '_')); };
 }
 
 /* ---------- notices ---------- */
