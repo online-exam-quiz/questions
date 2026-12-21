@@ -400,6 +400,3 @@ td.actions .btn { margin: 2px 2px 2px 0; }
 .ncard:hover { border-color: var(--g); }
 .ncard b { color: var(--g-dark); }
 .ncrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; font-weight: 600; }
-
-/* note list arrow size */
-.noteitem svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
