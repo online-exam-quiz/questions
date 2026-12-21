@@ -316,7 +316,7 @@ async function showNotes() {
     if (lv && levels.indexOf(lv) < 0) { lv = undefined; sj = undefined; ch = undefined; }
     const inLv = lv ? NOTES_S.filter(n => n.level === lv) : [];
     const card = (label, sub, href) => '<button class="ncard" data-go="' + esc(href) + '"><b>' + esc(label) + '</b>' + (sub ? '<span class="small muted">' + esc(sub) + '</span>' : '') + '</button>';
-    const crumb = (items, up) => '<div class="ncrumb">' + (up ? '<button class="btn sm" data-go="' + esc(up) + '">&larr; Back</button>' : '') + '<span>' + items.map(esc).join(' &rsaquo; ') + '</span></div>';
+    const crumb = (items, up) => '<div class="ncrumb">' + '<span>' + items.map(esc).join(' &rsaquo; ') + '</span></div>';
     const cnt = k => k + (k === 1 ? ' note' : ' notes');
     const lvName = x => LEVEL[x] || x.toUpperCase();
     if (!lv) {
