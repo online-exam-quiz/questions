@@ -381,3 +381,22 @@ td.actions .btn { margin: 2px 2px 2px 0; }
   #paper .cols { column-count: 2 !important; column-rule: 1px solid #bbb !important; }
   #paper, #paper * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* class notes */
+.noteitem { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--border); padding: 12px 2px; cursor: pointer; color: inherit; font: inherit; }
+.noteitem:first-of-type { border-top: 0; }
+.noteitem .nico { flex: none; width: 40px; height: 40px; border-radius: 8px; background: var(--bad-bg); color: var(--bad-text); font-weight: 700; font-size: 0.72rem; display: grid; place-items: center; }
+.noteitem .ntx { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.nvhead { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.nvhead .nvt { flex: 1; min-width: 140px; }
+.viewer { position: relative; height: calc(100vh - 190px); min-height: 420px; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; user-select: none; -webkit-user-select: none; }
+.viewer iframe { width: 100%; height: 100%; border: 0; }
+.viewer .vblock { position: absolute; top: 0; right: 0; width: 64px; height: 56px; z-index: 2; }
+.viewer .vwm { position: absolute; inset: -30%; z-index: 1; pointer-events: none; display: flex; flex-wrap: wrap; align-content: space-around; justify-content: space-around; transform: rotate(-24deg); overflow: hidden; }
+.viewer .vwm span { font-size: 0.85rem; color: rgba(0, 0, 0, 0.12); white-space: nowrap; padding: 22px 18px; }
+
+.ngrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.ncard { display: flex; flex-direction: column; gap: 4px; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 14px; box-shadow: var(--shadow); cursor: pointer; color: inherit; font: inherit; min-height: 76px; overflow-wrap: anywhere; }
+.ncard:hover { border-color: var(--g); }
+.ncard b { color: var(--g-dark); }
+.ncrumb { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; font-weight: 600; }

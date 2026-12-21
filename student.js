@@ -60,7 +60,7 @@ function logout() {
 
 /* ---------- shell (top bar + menu) ---------- */
 let titleNow = '';
-const MENU = [['#/dashboard', 'Dashboard', 'home'], ['#/live', 'Live Exam', 'live'], ['#/previous', 'Previous Exams', 'prev'], ['#/performance', 'Performance', 'perf'], ['#/notices', 'Notifications', 'bell'], ['#/profile', 'My Profile', 'user']];
+const MENU = [['#/dashboard', 'Dashboard', 'home'], ['#/live', 'Live Exam', 'live'], ['#/previous', 'Previous Exams', 'prev'], ['#/performance', 'Performance', 'perf'], ['#/notes', 'Notes', 'list'], ['#/notices', 'Notifications', 'bell'], ['#/profile', 'My Profile', 'user']];
 function hasNew() { const seen = store.get(seenKey(), 0); return NOTICES.some(n => n.at > seen); }
 function page(title, body, cur, opt) {
   opt = opt || {};
@@ -100,6 +100,8 @@ async function route() {
   if (name === 'dashboard' || name === 'live') { if (name === 'live') store.set(OPEN_KEY, true); return showDashboard(); }
   if (name === 'previous') return showPrevious();
   if (name === 'performance') return showPerformance();
+  if (name === 'notes') return showNotes();
+  if (name === 'note') return showNote(arg);
   if (name === 'notices') return showNotices();
   if (name === 'profile') return showProfile();
   if (name === 'instructions') return showInstructions(arg);
@@ -275,6 +277,86 @@ async function showPerformance() {
     '<div class="panel"><h3>Subject-wise average</h3>' + bySubj.map(s => bar(subjName(s.k), s.avg, Math.round(s.avg) + '% · ' + s.n + ' exam' + (s.n > 1 ? 's' : ''))).join('') + '</div>' +
     '<div class="panel"><h3>Chapter-wise average</h3>' + byCh.map(c => bar(chName(c.k), c.avg, Math.round(c.avg) + '% · ' + c.n)).join('') + '</div>' +
     '<div class="panel"><h3>Recent exams</h3>' + rows.slice(0, 8).map(x => bar(x.exam.title, x.pct, fmtMarks(x.marks) + ' / ' + fmtMarks(x.exam.full))).join('') + '</div>';
+}
+
+/* ---------- class notes: Level > Subject > Chapter > Notes ---------- */
+let NOTES_S = [];
+const NK = v => encodeURIComponent(v || '_');
+const nat = (a, b) => String(a).localeCompare(String(b), 'bn', { numeric: true });
+const notePath = (...p) => '#/notes' + p.filter(x => x !== undefined).map(x => '/' + NK(x)).join('');
+async function loadNotesS() {
+  const k = 'mcq.notes.' + ME.roll;
+  if (!NOTES_S.length) NOTES_S = store.get(k, []);
+  try { const r = await api({ action: 'notes', roll: ME.roll, pw: ME.pw }); if (r.ok) { NOTES_S = r.notes; store.set(k, NOTES_S); return true; } } catch (e) { /* offline */ }
+  return false;
+}
+function noteRow(n, seen) {
+  return '<button class="noteitem" data-id="' + esc(n.id) + '"><span class="nico">PDF</span><span class="ntx"><b>' + esc(n.title) + (n.at > seen ? ' <span class="tag open">New</span>' : '') + '</b>' +
+    (n.chapter || n.subject ? '<span class="small muted">' + esc([n.subject, n.chapter].filter(Boolean).join(' · ')) + '</span>' : '') + '</span>' + IC.chevr + '</button>';
+}
+async function showNotes() {
+  const parts = location.hash.split('/').slice(2).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  page('Notes', '<div id="nh"></div><input class="input" id="nq" type="search" placeholder="Search notes" style="margin-bottom:12px"><div id="nl"><p class="empty">Loading...</p></div>', '#/notes');
+  const draw = () => {
+    const seen = store.get('mcq.notesSeen.' + ME.roll, 0);
+    const q = ($('#nq').value || '').trim().toLowerCase();
+    const bind = () => {
+      $$('#nl .noteitem').forEach(b => { b.onclick = () => go('#/note/' + encodeURIComponent(b.dataset.id)); });
+      $$('#nl [data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
+    };
+    if (q) {
+      const list = NOTES_S.filter(n => (n.title + ' ' + n.subject + ' ' + n.chapter).toLowerCase().indexOf(q) >= 0);
+      $('#nh').innerHTML = ''; $('#nl').innerHTML = list.length ? '<div class="panel">' + list.map(n => noteRow(n, seen)).join('') + '</div>' : '<div class="empty">No notes match your search.</div>'; bind(); return;
+    }
+    if (!NOTES_S.length) { $('#nh').innerHTML = ''; $('#nl').innerHTML = '<div class="empty">No notes yet. Your teacher will open notes here.</div>'; return; }
+    const levels = Array.from(new Set(NOTES_S.map(n => n.level)));
+    const single = levels.length === 1;
+    let [lv, sj, ch] = parts;
+    if (single && !lv) lv = NK(levels[0]) === '_' ? '_' : levels[0];
+    if (lv && levels.indexOf(lv) < 0) { lv = undefined; sj = undefined; ch = undefined; }
+    const inLv = lv ? NOTES_S.filter(n => n.level === lv) : [];
+    const card = (label, sub, href) => '<button class="ncard" data-go="' + esc(href) + '"><b>' + esc(label) + '</b>' + (sub ? '<span class="small muted">' + esc(sub) + '</span>' : '') + '</button>';
+    const crumb = (items, up) => '<div class="ncrumb">' + (up ? '<button class="btn sm" data-go="' + esc(up) + '">&larr; Back</button>' : '') + '<span>' + items.map(esc).join(' &rsaquo; ') + '</span></div>';
+    const cnt = k => k + (k === 1 ? ' note' : ' notes');
+    const lvName = x => LEVEL[x] || x.toUpperCase();
+    if (!lv) {
+      $('#nh').innerHTML = ''; $('#nl').innerHTML = '<div class="ngrid">' + levels.sort(nat).map(x => card(lvName(x), cnt(NOTES_S.filter(n => n.level === x).length), notePath(x))).join('') + '</div>';
+    } else if (sj === undefined) {
+      const subs = {}; inLv.forEach(n => { const k = n.subject || '_'; subs[k] = (subs[k] || 0) + 1; });
+      $('#nh').innerHTML = crumb([lvName(lv)], single ? '' : '#/notes');
+      $('#nl').innerHTML = '<div class="ngrid">' + Object.keys(subs).sort(nat).map(k => card(k === '_' ? 'General' : k, cnt(subs[k]), notePath(lv, k))).join('') + '</div>';
+    } else if (ch === undefined) {
+      const inSj = inLv.filter(n => (n.subject || '_') === sj), chs = {};
+      inSj.forEach(n => { const k = n.chapter || '_'; chs[k] = (chs[k] || 0) + 1; });
+      const keys = Object.keys(chs).sort(nat);
+      const back = notePath(lv);
+      if (keys.length === 1 && keys[0] === '_') { go(notePath(lv, sj, '_')); return; }
+      $('#nh').innerHTML = crumb([lvName(lv), sj === '_' ? 'General' : sj], back);
+      $('#nl').innerHTML = '<div class="ngrid">' + keys.map(k => card(k === '_' ? 'Other notes' : k, cnt(chs[k]), notePath(lv, sj, k))).join('') + '</div>';
+    } else {
+      const list = inLv.filter(n => (n.subject || '_') === sj && (n.chapter || '_') === ch).sort((a, b) => nat(a.title, b.title));
+      $('#nh').innerHTML = crumb([lvName(lv), sj === '_' ? 'General' : sj, ch === '_' ? 'Other notes' : ch], notePath(lv, sj));
+      $('#nl').innerHTML = list.length ? '<div class="panel">' + list.map(n => noteRow(n, seen)).join('') + '</div>' : '<div class="empty">No notes here.</div>';
+    }
+    bind();
+  };
+  draw(); $('#nq').oninput = draw;
+  await loadNotesS(); draw();
+}
+async function showNote(id) {
+  page('Note', '<div id="nv"><p class="empty">Loading...</p></div>', '#/notes');
+  let n = NOTES_S.find(x => x.id === id);
+  if (!n) { await loadNotesS(); n = NOTES_S.find(x => x.id === id); }
+  if (!n) { $('#nv').innerHTML = '<div class="empty">This note is not available.</div><p style="text-align:center"><button class="btn" id="nb">Back to Notes</button></p>'; $('#nb').onclick = () => go('#/notes'); return; }
+  titleNow = n.title; document.title = n.title;
+  const seenK = 'mcq.notesSeen.' + ME.roll; const mx = Math.max.apply(null, NOTES_S.map(x => x.at)); store.set(seenK, Math.max(store.get(seenK, 0), mx));
+  const wm = esc(ME.name + ' · ' + ME.roll), cells = []; for (let i = 0; i < 40; i++) cells.push('<span>' + wm + '</span>');
+  $('#nv').innerHTML = '<div class="nvhead"><button class="btn sm" id="nb">&larr; Back</button><div class="nvt"><b>' + esc(n.title) + '</b>' + (n.chapter ? '<div class="small muted">' + esc(n.chapter) + '</div>' : '') + '</div>' +
+    (n.download ? '<a class="btn sm primary" href="https://drive.google.com/uc?export=download&id=' + encodeURIComponent(n.file) + '" target="_blank" rel="noopener">Download</a>' : '') + '</div>' +
+    '<div class="viewer" oncontextmenu="return false"><iframe src="https://drive.google.com/file/d/' + encodeURIComponent(n.file) + '/preview" title="' + esc(n.title) + '" allow="autoplay" referrerpolicy="no-referrer"></iframe>' +
+    '<div class="vblock"></div><div class="vwm" aria-hidden="true">' + cells.join('') + '</div></div>' +
+    '<p class="small muted" style="margin-top:8px">If the note does not load, check your internet and open it again.</p>';
+  $('#nb').onclick = () => { if (history.length > 1) history.back(); else go(notePath(n.level, n.subject || '_', n.chapter || '_')); };
 }
 
 /* ---------- notices ---------- */

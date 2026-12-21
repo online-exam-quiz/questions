@@ -48,7 +48,7 @@ async function enter(pw) {
 }
 
 /* ---------- shell ---------- */
-const MENU0 = [['#/dashboard', 'Dashboard', 'home'], ['#/create', 'Create Exam', 'plus'], ['#/exams', 'Exams', 'list'], ['#/students', 'Students', 'people'], ['#/results', 'Results', 'perf'], ['#/notice', 'Send Notice', 'send']];
+const MENU0 = [['#/dashboard', 'Dashboard', 'home'], ['#/create', 'Create Exam', 'plus'], ['#/exams', 'Exams', 'list'], ['#/students', 'Students', 'people'], ['#/results', 'Results', 'perf'], ['#/notes', 'Notes', 'list'], ['#/notice', 'Send Notice', 'send']];
 const menuItems = () => (ME.role === 'master' ? MENU0.concat([['#/teachers', 'Teachers', 'people']]) : MENU0);
 function page(title, body, cur) {
   document.title = 'Teacher - ' + title;
@@ -69,7 +69,7 @@ function go(h) { if (location.hash === h) route(); else location.hash = h; }
 function route() {
   if (!APW) return;
   const n = (location.hash.match(/^#\/([a-z]+)/) || [])[1] || 'dashboard';
-  ({ dashboard: pageDashboard, create: pageCreate, exams: pageExams, students: pageStudents, results: pageResults, notice: pageNotice, teachers: ME.role === 'master' ? pageTeachers : pageDashboard }[n] || pageDashboard)();
+  ({ dashboard: pageDashboard, create: pageCreate, exams: pageExams, students: pageStudents, results: pageResults, notes: pageNotes, notice: pageNotice, teachers: ME.role === 'master' ? pageTeachers : pageDashboard }[n] || pageDashboard)();
 }
 window.addEventListener('hashchange', route);
 
@@ -693,6 +693,116 @@ async function loadTeachers() {
     else if (a === 'del') {
       if (!(await confirmBox('Delete this teacher?', '<p>' + esc(t.name) + ' will not be able to log in. Exams and students they made stay.</p>', 'Delete', 'Cancel'))) return;
       const r2 = await A('a_delteacher', { pw0: t.password }); if (r2.ok) { toast('Deleted.'); loadTeachers(); } else toast(r2.error);
+    }
+  };
+}
+
+/* =========================================================
+   Class notes (PDF files kept in a Drive folder)
+   ========================================================= */
+let NOTES = [], NOTE_SEL = new Set();
+const lvName = id => { const l = INDEX.levels.find(x => x.id === id); return l ? l.name : id; };
+function subjNames(level) {
+  const l = INDEX.levels.find(x => x.id === level), out = [];
+  (l ? l.subjects : []).forEach(s => out.push(s.name));
+  NOTES.forEach(n => { if (n.level === level && n.subject && out.indexOf(n.subject) < 0) out.push(n.subject); });
+  return out;
+}
+function chapNames(level, subj) {
+  const l = INDEX.levels.find(x => x.id === level), s = l && l.subjects.find(x => x.name === subj), out = [];
+  (s ? s.chapters : []).forEach(c => out.push(c.name));
+  NOTES.forEach(n => { if (n.level === level && n.subject === subj && n.chapter && out.indexOf(n.chapter) < 0) out.push(n.chapter); });
+  return out;
+}
+const dl = (id, arr) => '<datalist id="' + id + '">' + arr.map(x => '<option value="' + esc(x) + '"></option>').join('') + '</datalist>';
+/* subject / chapter are free text with suggestions: write a new name any time */
+function bindSubj(root, lvSel, sSel, cSel, dS, dC) {
+  const L = () => $(lvSel, root).value;
+  const upS = () => { $('#' + dS, root).innerHTML = subjNames(L()).map(x => '<option value="' + esc(x) + '"></option>').join(''); };
+  const upC = () => { $('#' + dC, root).innerHTML = chapNames(L(), $(sSel, root).value.trim()).map(x => '<option value="' + esc(x) + '"></option>').join(''); };
+  $(lvSel, root).onchange = () => { upS(); upC(); };
+  $(sSel, root).oninput = upC; $(sSel, root).onchange = upC;
+}
+async function pageNotes() {
+  const lv0 = INDEX.levels[0].id;
+  page('Notes', '<div class="card-form"><h3 style="margin-bottom:6px">Add PDF notes from Google Drive</h3>' +
+    '<p class="small muted" style="margin-bottom:10px">Put all your PDFs in one Drive folder, paste the folder link here and press Import. New PDFs added to the folder later are picked up the same way. Imported notes stay <b>closed</b> until you open them for students.</p>' +
+    '<label class="field"><span>Drive folder link</span><input class="input" id="nfold" placeholder="https://drive.google.com/drive/folders/..." autocomplete="off"></label>' +
+    '<div class="grid2"><label class="field"><span>Level</span><select class="input" id="nlv">' + INDEX.levels.map(l => '<option value="' + l.id + '">' + esc(l.name) + '</option>').join('') + '</select></label>' +
+    '<label class="field"><span>Subject (pick or type a new one)</span><input class="input" id="nsb" list="dsb" autocomplete="off" placeholder="e.g. পদার্থবিজ্ঞান"></label></div>' +
+    '<label class="field"><span>Chapter (pick or type a new one — you can also fill this later)</span><input class="input" id="nch" list="dch" autocomplete="off" placeholder="e.g. অধ্যায় ০৩: বল"></label>' + dl('dsb', subjNames(lv0)) + dl('dch', []) +
+    '<p class="msg" id="nmsg2" role="alert"></p><button class="pill sm" id="nimp">Import PDFs</button></div>' +
+    '<h3 style="margin:18px 0 8px">Notes</h3><div id="nbar"></div><div id="nlist"><p class="empty">Loading...</p></div>', '#/notes');
+  bindSubj(document, '#nlv', '#nsb', '#nch', 'dsb', 'dch');
+  $('#nimp').onclick = async () => {
+    const b = $('#nimp'); b.disabled = true; $('#nmsg2').textContent = 'Importing... this can take a few seconds.';
+    let r; try { r = await A('a_note_sync', { folder: $('#nfold').value.trim(), level: $('#nlv').value, subject: $('#nsb').value.trim(), chapter: $('#nch').value.trim() }); } catch (e) { r = { ok: false, error: 'No internet connection.' }; }
+    b.disabled = false;
+    if (!r.ok) { $('#nmsg2').textContent = r.error; return; }
+    $('#nmsg2').textContent = ''; toast(r.added ? r.added + ' new PDF' + (r.added > 1 ? 's' : '') + ' added (closed).' : 'No new PDFs in the folder (' + r.total + ' found).');
+    loadNotes();
+  };
+  loadNotes(true);
+}
+async function loadNotes(first) {
+  let r; try { r = await A('a_note_list'); } catch (e) { $('#nlist').innerHTML = '<p class="empty">No internet connection.</p>'; return; }
+  if (!r.ok) { $('#nlist').innerHTML = '<p class="empty">' + esc(r.error) + '</p>'; return; }
+  NOTES = r.notes; if (first && r.folder && !$('#nfold').value) $('#nfold').placeholder = 'Saved folder will be used if left empty';
+  NOTE_SEL = new Set(Array.from(NOTE_SEL).filter(id => NOTES.some(n => n.id === id)));
+  drawNotes();
+}
+function drawNotes() {
+  const host = $('#nlist');
+  if (!NOTES.length) { $('#nbar').innerHTML = ''; host.innerHTML = '<p class="empty">No notes yet. Import PDFs from your Drive folder above.</p>'; return; }
+  const k = NOTE_SEL.size;
+  $('#nbar').innerHTML = '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><label class="check"><input type="checkbox" id="nall"' + (k === NOTES.length ? ' checked' : '') + '> Select all</label>' +
+    '<span class="small muted">' + k + ' selected</span><button class="btn sm primary" data-b="open"' + (k ? '' : ' disabled') + '>Open for students</button><button class="btn sm" data-b="close"' + (k ? '' : ' disabled') + '>Close</button>' +
+    '<button class="btn sm" data-b="edit"' + (k ? '' : ' disabled') + '>Edit details</button><button class="btn sm danger" data-b="del"' + (k ? '' : ' disabled') + '>Delete</button></div>';
+  host.innerHTML = '<div class="table-wrap"><table><thead><tr><th></th><th>Note</th><th>Status</th><th></th></tr></thead><tbody>' + NOTES.map(n =>
+    '<tr><td><input type="checkbox" data-s="' + esc(n.id) + '"' + (NOTE_SEL.has(n.id) ? ' checked' : '') + '></td><td><b>' + esc(n.title) + '</b><div class="small muted">' + esc(lvName(n.level)) + (n.subject ? ' · ' + esc(n.subject) : '') + (n.chapter ? ' · ' + esc(n.chapter) : '') + '</div></td>' +
+    '<td><span class="tag ' + (n.open ? 'open' : 'soon') + '">' + (n.open ? 'Open' : 'Closed') + '</span>' + (n.download ? ' <span class="tag">Download</span>' : '') + '</td>' +
+    '<td class="actions"><button class="btn sm" data-t="' + esc(n.id) + '">' + (n.open ? 'Close' : 'Open') + '</button><button class="btn sm" data-e="' + esc(n.id) + '">Edit</button></td></tr>').join('') + '</tbody></table></div>';
+  $('#nall').onchange = e => { NOTE_SEL = e.target.checked ? new Set(NOTES.map(n => n.id)) : new Set(); drawNotes(); };
+  $$('#nlist input[data-s]').forEach(c => { c.onchange = () => { if (c.checked) NOTE_SEL.add(c.dataset.s); else NOTE_SEL.delete(c.dataset.s); drawNotes(); }; });
+  $$('#nlist button[data-t]').forEach(b => { b.onclick = async () => { const n = NOTES.find(x => x.id === b.dataset.t); await setNoteOpen([n.id], !n.open); }; });
+  $$('#nlist button[data-e]').forEach(b => { b.onclick = () => noteDialog([b.dataset.e]); });
+  $$('#nbar button[data-b]').forEach(b => {
+    b.onclick = async () => {
+      const ids = Array.from(NOTE_SEL), a = b.dataset.b;
+      if (a === 'open') await setNoteOpen(ids, true);
+      else if (a === 'close') await setNoteOpen(ids, false);
+      else if (a === 'edit') noteDialog(ids);
+      else if (a === 'del') {
+        if (!(await confirmBox('Delete ' + ids.length + ' note' + (ids.length > 1 ? 's' : '') + '?', '<p class="muted">They are removed from the site. The PDF files stay in your Drive.</p>', 'Delete', 'Cancel'))) return;
+        const r = await A('a_note_del', { ids: ids.join(',') }); if (r.ok) { NOTE_SEL.clear(); toast('Deleted.'); loadNotes(); } else toast(r.error);
+      }
+    };
+  });
+}
+async function setNoteOpen(ids, open) {
+  if (open && ids.length > 1 && !(await confirmBox('Open ' + ids.length + ' notes?', '<p class="muted">Students of the matching levels will see them now.</p>', 'Open', 'Cancel'))) return;
+  const r = await A('a_note_open', { ids: ids.join(','), open: open ? '1' : '0' });
+  if (r.ok) { toast(open ? 'Opened for students.' : 'Closed.'); loadNotes(); } else toast(r.error);
+}
+function noteDialog(ids) {
+  const one = ids.length === 1 ? NOTES.find(n => n.id === ids[0]) : null;
+  const lv = one ? one.level : (NOTES.find(n => n.id === ids[0]) || {}).level || INDEX.levels[0].id;
+  const d = dialog('<h3>' + (one ? 'Edit note' : 'Edit ' + ids.length + ' notes') + '</h3>' +
+    (one ? '<label class="field"><span>Title</span><input class="input" id="et" maxlength="150" value="' + esc(one.title) + '"></label>' : '<p class="small muted">Only the fields you change are applied to all selected notes.</p>') +
+    '<label class="field"><span>Level</span><select class="input" id="el">' + (one ? '' : '<option value="">Don\'t change</option>') + INDEX.levels.map(l => '<option value="' + l.id + '"' + (one && l.id === lv ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select></label>' +
+    '<label class="field"><span>Subject</span><input class="input" id="es" list="des" autocomplete="off" value="' + esc(one ? one.subject : '') + '"></label>' +
+    '<label class="field"><span>Chapter</span><input class="input" id="ec" list="dec" autocomplete="off" value="' + esc(one ? one.chapter : '') + '"></label>' + dl('des', subjNames(one ? lv : '')) + dl('dec', chapNames(one ? lv : '', one ? one.subject : '')) +
+    '<label class="field"><span>Download</span><select class="input" id="ed">' + (one ? '' : '<option value="">Don\'t change</option>') + '<option value="0"' + (one && !one.download ? ' selected' : '') + '>Not allowed (read on the site only)</option><option value="1"' + (one && one.download ? ' selected' : '') + '>Students can download</option></select></label>' +
+    '<div class="row"><button class="btn" data-x="1">Cancel</button><button class="btn primary" data-ok="1">Save</button></div>');
+  bindSubj(d, '#el', '#es', '#ec', 'des', 'dec');
+  d.onclick = async ev => {
+    if (ev.target.closest('[data-x]')) d.close();
+    if (ev.target.closest('[data-ok]')) {
+      const p = { ids: ids.join(','), level: $('#el', d).value, subject: $('#es', d).value.trim(), chapter: $('#ec', d).value.trim() };
+      if (one) p.title = $('#et', d).value.trim();
+      else { ['subject', 'chapter'].forEach(k => { if (!p[k]) delete p[k]; }); }
+      if ($('#ed', d).value !== '') p.download = $('#ed', d).value;
+      const r = await A('a_note_update', p); if (r.ok) { d.close(); toast('Saved.'); loadNotes(); } else toast(r.error);
     }
   };
 }
