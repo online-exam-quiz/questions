@@ -294,10 +294,13 @@ function noteRow(n, seen) {
   return '<button class="noteitem" data-id="' + esc(n.id) + '"><span class="nico">PDF</span><span class="ntx"><b>' + esc(n.title) + (n.at > seen ? ' <span class="tag open">New</span>' : '') + '</b>' +
     (n.chapter || n.subject ? '<span class="small muted">' + esc([n.subject, n.chapter].filter(Boolean).join(' · ')) + '</span>' : '') + '</span>' + IC.chevr + '</button>';
 }
+let NOTES_TOK = 0;
 async function showNotes() {
-  const parts = location.hash.split('/').slice(2).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const tok = ++NOTES_TOK;
   page('Notes', '<div id="nh"></div><input class="input" id="nq" type="search" placeholder="Search notes" style="margin-bottom:12px"><div id="nl"><p class="empty">Loading...</p></div>', '#/notes');
   const draw = () => {
+    if (tok !== NOTES_TOK || !/^#\/notes(\/|$)/.test(location.hash) || !$('#nl')) return; // an older call must not redraw a newer page
+    const parts = location.hash.split('/').slice(2).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
     const seen = store.get('mcq.notesSeen.' + ME.roll, 0);
     const q = ($('#nq').value || '').trim().toLowerCase();
     const bind = () => {
@@ -330,7 +333,7 @@ async function showNotes() {
       inSj.forEach(n => { const k = n.chapter || '_'; chs[k] = (chs[k] || 0) + 1; });
       const keys = Object.keys(chs).sort(nat);
       const back = notePath(lv);
-      if (keys.length === 1 && keys[0] === '_') { go(notePath(lv, sj, '_')); return; }
+      if (keys.length === 1 && keys[0] === '_') { replaceHash(notePath(lv, sj, '_')); return; }
       $('#nh').innerHTML = crumb([lvName(lv), sj === '_' ? 'General' : sj], back);
       $('#nl').innerHTML = '<div class="ngrid">' + keys.map(k => card(k === '_' ? 'Other notes' : k, cnt(chs[k]), notePath(lv, sj, k))).join('') + '</div>';
     } else {
