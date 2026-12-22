@@ -255,17 +255,27 @@ function stepForm() {
    Exams
    ========================================================= */
 async function pageExams() {
-  page('Exams', '<div class="toolbar"><h2 style="flex:1">All exams</h2><button class="pill sm" id="newBtn">Create Exam</button></div><div id="el"><p class="empty">Loading...</p></div>', '#/exams');
+  page('Exams', '<div class="toolbar"><h2 style="flex:1">All exams</h2><button class="pill sm" id="newBtn">Create Exam</button></div><input class="input" id="esq" type="search" placeholder="Search exams" style="margin-bottom:10px"><div id="el"><p class="empty">Loading...</p></div>', '#/exams');
   $('#newBtn').onclick = () => go('#/create');
   let r;
   try { r = await loadExams(); } catch (e) { $('#el').innerHTML = '<p class="empty">No internet connection.</p>'; return; }
   if (!r.ok) { $('#el').innerHTML = '<p class="empty">' + esc(r.error) + '</p>'; return; }
+  $('#esq').oninput = drawExamList;
   drawExamList();
 }
 function drawExamList() {
-  const list = EXAMS.slice().sort((a, b) => b.from - a.from);
-  if (!list.length) { $('#el').innerHTML = '<p class="empty">No exams yet. Tap "Create Exam".</p>'; return; }
-  $('#el').innerHTML = '<div class="table-wrap"><table><thead><tr><th>Exam</th><th>Schedule</th><th>Status</th><th>Submitted / Running</th><th></th></tr></thead><tbody>' + list.map(e => {
+  const all = EXAMS.slice().sort((a, b) => b.from - a.from);
+  if (!all.length) { $('#el').innerHTML = '<p class="empty">No exams yet. Tap "Create Exam".</p>'; return; }
+  const q = (($('#esq') || {}).value || '').trim().toLowerCase();
+  let list, head = '';
+  if (q) { NAVN.exams = []; list = all.filter(e => (e.title + ' ' + subjName(e.subject)).toLowerCase().indexOf(q) >= 0); }
+  else {
+    const f = folderHtml('exams', all, [e => e.level || '_', e => e.subject || '_'], (i, k) => i === 0 ? lvLabel(k) : subjName(k),
+      g => { const live = g.filter(e => stateOf(e)[1] === 'Live').length; return live ? ' · ' + live + ' live' : ''; }, NAVN.exams, 'No exams.');
+    head = f.html; list = f.leaf;
+  }
+  if (!list) { $('#el').innerHTML = head; wireNav('exams', drawExamList); return; }
+  $('#el').innerHTML = head + (list.length ? '<div class="table-wrap"><table><thead><tr><th>Exam</th><th>Schedule</th><th>Status</th><th>Submitted / Running</th><th></th></tr></thead><tbody>' + list.map(e => {
     const st = stateOf(e);
     return '<tr><td><b>' + esc(e.title) + '</b><div class="small muted">' + esc(subjName(e.subject)) + ' · ' + e.count + ' questions · ' + e.minutes + ' min</div><div class="small muted">' + settingsText(e) + '</div></td>' +
       '<td class="small">' + fmtDT(e.from) + '<br>to ' + fmtDT(e.to) + '</td><td><span class="tag ' + st[0] + '">' + st[1] + '</span>' + (e.reviewOpen ? '<div class="small muted" style="margin-top:4px">Questions open to all</div>' : '') + '</td>' +
@@ -274,7 +284,8 @@ function drawExamList() {
       (st[1] === 'Ended' ? '<button class="btn sm" data-a="rv" data-id="' + e.id + '">' + (e.reviewOpen ? 'Close questions' : 'Open questions for all') + '</button>' : '') +
       '<button class="btn sm" data-a="edit" data-id="' + e.id + '">Edit time</button>' +
       '<button class="btn sm ' + (e.status === 'cancelled' ? '' : 'danger') + '" data-a="cancel" data-id="' + e.id + '">' + (e.status === 'cancelled' ? 'Restore' : 'Cancel') + '</button></td></tr>';
-  }).join('') + '</tbody></table></div>';
+  }).join('') + '</tbody></table></div>' : '<p class="empty">No exams found.</p>');
+  wireNav('exams', drawExamList);
   $('#el').onclick = async ev => {
     const b = ev.target.closest('button[data-a]');
     if (!b) return;
@@ -697,6 +708,30 @@ async function loadTeachers() {
   };
 }
 
+/* ---------- folder-style navigation (Level > Subject > Chapter), shared by Notes and Exams ---------- */
+const NAVN = { notes: [], exams: [] };
+const natA = (a, b) => String(a).localeCompare(String(b), 'bn', { numeric: true });
+const lvLabel = x => (INDEX.levels.find(l => l.id === x) || { name: String(x).toUpperCase() }).name;
+function folderHtml(kind, items, keyFns, labels, extraFn, path, empty) {
+  /* returns { html, leaf } : leaf = items of the open folder (or null while still choosing a folder) */
+  const crumbs = () => '<div class="ncrumb">' + (path.length > (path.auto || 0) ? '<button class="btn sm" data-nav="up">&larr; Back</button>' : '') +
+    '<span>' + (path.length ? path.map((k, i) => esc(labels(i, k))).join(' &rsaquo; ') : 'All folders') + '</span></div>';
+  let cur = items;
+  for (let i = 0; i < path.length; i++) cur = cur.filter(x => keyFns[i](x) === path[i]);
+  if (path.length >= keyFns.length) return { html: crumbs(), leaf: cur };
+  const d = path.length, groups = {};
+  cur.forEach(x => { const k = keyFns[d](x); (groups[k] = groups[k] || []).push(x); });
+  const keys = Object.keys(groups).sort(natA);
+  if (keys.length === 1 && (d === 0 || keys[0] === '_')) { path.push(keys[0]); if (d === 0) path.auto = 1; return folderHtml(kind, items, keyFns, labels, extraFn, path, empty); }
+  if (!keys.length) return { html: crumbs() + '<p class="empty">' + empty + '</p>', leaf: null };
+  return { html: crumbs() + '<div class="ngrid">' + keys.map(k => '<button class="ncard" data-nav="' + esc(k) + '"><b>' + esc(labels(d, k)) + '</b><span class="small muted">' + groups[k].length + (groups[k].length === 1 ? ' item' : ' items') + (extraFn ? extraFn(groups[k]) : '') + '</span></button>').join('') + '</div>', leaf: null };
+}
+function wireNav(kind, redraw) {
+  $$('[data-nav]').forEach(b => {
+    b.onclick = () => { if (b.dataset.nav === 'up') NAVN[kind].pop(); else NAVN[kind].push(b.dataset.nav); redraw(); };
+  });
+}
+
 /* =========================================================
    Class notes (PDF files kept in a Drive folder)
    ========================================================= */
@@ -732,7 +767,7 @@ async function pageNotes() {
     '<label class="field"><span>Subject (pick or type a new one)</span><input class="input" id="nsb" list="dsb" autocomplete="off" placeholder="e.g. পদার্থবিজ্ঞান"></label></div>' +
     '<label class="field"><span>Chapter (pick or type a new one — you can also fill this later)</span><input class="input" id="nch" list="dch" autocomplete="off" placeholder="e.g. অধ্যায় ০৩: বল"></label>' + dl('dsb', subjNames(lv0)) + dl('dch', []) +
     '<p class="msg" id="nmsg2" role="alert"></p><button class="pill sm" id="nimp">Import PDFs</button></div>' +
-    '<h3 style="margin:18px 0 8px">Notes</h3><div id="nbar"></div><div id="nlist"><p class="empty">Loading...</p></div>', '#/notes');
+    '<h3 style="margin:18px 0 8px">Notes</h3><input class="input" id="nsq" type="search" placeholder="Search notes" style="margin-bottom:10px"><div id="nbar"></div><div id="nlist"><p class="empty">Loading...</p></div>', '#/notes');
   bindSubj(document, '#nlv', '#nsb', '#nch', 'dsb', 'dch');
   $('#nimp').onclick = async () => {
     const b = $('#nimp'); b.disabled = true; $('#nmsg2').textContent = 'Importing... this can take a few seconds.';
@@ -742,6 +777,7 @@ async function pageNotes() {
     $('#nmsg2').textContent = ''; toast(r.added ? r.added + ' new PDF' + (r.added > 1 ? 's' : '') + ' added (closed).' : 'No new PDFs in the folder (' + r.total + ' found).');
     loadNotes();
   };
+  $('#nsq').oninput = drawNotes;
   loadNotes(true);
 }
 async function loadNotes(first) {
@@ -753,20 +789,35 @@ async function loadNotes(first) {
 }
 function drawNotes() {
   const host = $('#nlist');
+  if (!host) return;
   if (!NOTES.length) { $('#nbar').innerHTML = ''; host.innerHTML = '<p class="empty">No notes yet. Import PDFs from your Drive folder above.</p>'; return; }
-  const k = NOTE_SEL.size;
-  $('#nbar').innerHTML = '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><label class="check"><input type="checkbox" id="nall"' + (k === NOTES.length ? ' checked' : '') + '> Select all</label>' +
+  const q = (($('#nsq') || {}).value || '').trim().toLowerCase();
+  let visible, head = '';
+  if (q) {
+    NAVN.notes = [];
+    visible = NOTES.filter(n => (n.title + ' ' + n.subject + ' ' + n.chapter).toLowerCase().indexOf(q) >= 0);
+  } else {
+    const f = folderHtml('notes', NOTES, [n => n.level, n => n.subject || '_', n => n.chapter || '_'],
+      (i, k) => i === 0 ? lvLabel(k) : (k === '_' ? (i === 1 ? 'General' : 'Other notes') : k),
+      g => { const o = g.filter(n => n.open).length; return ' · ' + o + ' open'; }, NAVN.notes, 'No notes.');
+    head = f.html; visible = f.leaf;
+  }
+  if (!visible) { $('#nbar').innerHTML = ''; host.innerHTML = head; wireNav('notes', drawNotes); return; }
+  const k = NOTE_SEL.size, allSel = visible.length && visible.every(n => NOTE_SEL.has(n.id));
+  $('#nbar').innerHTML = '';
+  host.innerHTML = head + '<div class="row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><label class="check"><input type="checkbox" id="nall"' + (allSel ? ' checked' : '') + '> Select all here</label>' +
     '<span class="small muted">' + k + ' selected</span><button class="btn sm primary" data-b="open"' + (k ? '' : ' disabled') + '>Open for students</button><button class="btn sm" data-b="close"' + (k ? '' : ' disabled') + '>Close</button>' +
-    '<button class="btn sm" data-b="edit"' + (k ? '' : ' disabled') + '>Edit details</button><button class="btn sm danger" data-b="del"' + (k ? '' : ' disabled') + '>Delete</button></div>';
-  host.innerHTML = '<div class="table-wrap"><table><thead><tr><th></th><th>Note</th><th>Status</th><th></th></tr></thead><tbody>' + NOTES.map(n =>
-    '<tr><td><input type="checkbox" data-s="' + esc(n.id) + '"' + (NOTE_SEL.has(n.id) ? ' checked' : '') + '></td><td><b>' + esc(n.title) + '</b><div class="small muted">' + esc(lvName(n.level)) + (n.subject ? ' · ' + esc(n.subject) : '') + (n.chapter ? ' · ' + esc(n.chapter) : '') + '</div></td>' +
+    '<button class="btn sm" data-b="edit"' + (k ? '' : ' disabled') + '>Edit details</button><button class="btn sm danger" data-b="del"' + (k ? '' : ' disabled') + '>Delete</button></div>' +
+    (visible.length ? '<div class="table-wrap"><table><thead><tr><th></th><th>Note</th><th>Status</th><th></th></tr></thead><tbody>' + visible.map(n =>
+    '<tr><td><input type="checkbox" data-s="' + esc(n.id) + '"' + (NOTE_SEL.has(n.id) ? ' checked' : '') + '></td><td><b>' + esc(n.title) + '</b><div class="small muted">' + esc(lvLabel(n.level)) + (n.subject ? ' · ' + esc(n.subject) : '') + (n.chapter ? ' · ' + esc(n.chapter) : '') + '</div></td>' +
     '<td><span class="tag ' + (n.open ? 'open' : 'soon') + '">' + (n.open ? 'Open' : 'Closed') + '</span>' + (n.download ? ' <span class="tag">Download</span>' : '') + '</td>' +
-    '<td class="actions"><button class="btn sm" data-t="' + esc(n.id) + '">' + (n.open ? 'Close' : 'Open') + '</button><button class="btn sm" data-e="' + esc(n.id) + '">Edit</button></td></tr>').join('') + '</tbody></table></div>';
-  $('#nall').onchange = e => { NOTE_SEL = e.target.checked ? new Set(NOTES.map(n => n.id)) : new Set(); drawNotes(); };
+    '<td class="actions"><button class="btn sm" data-t="' + esc(n.id) + '">' + (n.open ? 'Close' : 'Open') + '</button><button class="btn sm" data-e="' + esc(n.id) + '">Edit</button></td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">No notes found.</p>');
+  wireNav('notes', drawNotes);
+  const all = $('#nall'); if (all) all.onchange = e => { visible.forEach(n => { if (e.target.checked) NOTE_SEL.add(n.id); else NOTE_SEL.delete(n.id); }); drawNotes(); };
   $$('#nlist input[data-s]').forEach(c => { c.onchange = () => { if (c.checked) NOTE_SEL.add(c.dataset.s); else NOTE_SEL.delete(c.dataset.s); drawNotes(); }; });
   $$('#nlist button[data-t]').forEach(b => { b.onclick = async () => { const n = NOTES.find(x => x.id === b.dataset.t); await setNoteOpen([n.id], !n.open); }; });
   $$('#nlist button[data-e]').forEach(b => { b.onclick = () => noteDialog([b.dataset.e]); });
-  $$('#nbar button[data-b]').forEach(b => {
+  $$('#nlist button[data-b]').forEach(b => {
     b.onclick = async () => {
       const ids = Array.from(NOTE_SEL), a = b.dataset.b;
       if (a === 'open') await setNoteOpen(ids, true);
