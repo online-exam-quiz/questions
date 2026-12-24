@@ -43,11 +43,19 @@ function msToLocal(ms) {
 
 /* ---- প্রশ্নভান্ডার ---- */
 const bankCache = {};
+/* Corrected answers made by the teacher ("path#n" -> option index). Each portal sets fixesLoader. */
+let FIXES = {}, fixesLoader = async () => ({}), fixesP = null;
+function fixesReady() { if (!fixesP) fixesP = Promise.resolve().then(fixesLoader).then(f => { FIXES = f || {}; }).catch(() => { fixesP = null; }); return fixesP; }
+function applyFix(path, q) {
+  const f = FIXES[path + '#' + q.n];
+  if (f === 0 || f === 1 || f === 2 || f === 3) { if (q.a0 === undefined) q.a0 = q.a; q.a = f; q.fixed = 1; }
+  else if (q.a0 !== undefined) { q.a = q.a0; delete q.fixed; }
+}
 function chapterFile(path) {
   if (!bankCache[path]) {
-    bankCache[path] = fetch(path.replace(/\//g, '-') + '.json', { cache: 'no-cache' })
-      .then(r => { if (!r.ok) throw new Error('bank ' + path); return r.json(); })
-      .then(j => { const m = {}; j.questions.forEach(q => { m[q.n] = q; }); return m; })
+    bankCache[path] = Promise.all([fetch(path.replace(/\//g, '-') + '.json', { cache: 'no-cache' }), fixesReady()])
+      .then(x => { if (!x[0].ok) throw new Error('bank ' + path); return x[0].json(); })
+      .then(j => { const m = {}; j.questions.forEach(q => { applyFix(path, q); m[q.n] = q; }); return m; })
       .catch(e => { delete bankCache[path]; throw e; });
   }
   return bankCache[path];

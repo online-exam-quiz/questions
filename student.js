@@ -3,6 +3,7 @@
 const root = $('#root');
 const CRED_KEY = 'mcq.cred', PEND_KEY = 'mcq.pending', OPEN_KEY = 'mcq.liveopen';
 let ME = null, INDEX = null, INFO = {}, LEVEL = {};
+fixesLoader = async () => { try { const r = await api({ action: 'fixes', roll: ME.roll, pw: ME.pw }); if (r && r.ok) { try { localStorage.setItem('mcq.fixes', JSON.stringify(r.fixes)); } catch (e) { /* ok */ } return r.fixes; } } catch (e) { /* offline */ } try { return JSON.parse(localStorage.getItem('mcq.fixes') || '{}'); } catch (e) { return {}; } };
 let EXAMS = [], NOTICES = [], listTimer = null, noticeTimer = null;
 let exam = null; // running exam state
 let reportFlash = '';

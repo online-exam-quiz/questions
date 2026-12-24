@@ -8,6 +8,7 @@ let createSel = { level: '', subject: '', paths: [] };
 let resultsSel = null;
 
 const A = (action, p) => api(Object.assign({ action: action, apw: APW }, p || {}));
+fixesLoader = async () => { const r = await A('a_fixes'); return r && r.ok ? r.fixes : {}; };
 const levelsOf = s => (s.levels ? s.levels.split(',').map(x => x.trim()).filter(Boolean) : []);
 const levelText = s => levelsOf(s).map(x => LEVEL[x] || x).join(', ') || 'All levels';
 const defLevel = () => (INDEX.levels.some(l => l.id === 'hsc') ? 'hsc' : INDEX.levels[0].id);
@@ -168,17 +169,18 @@ function pickDialog(paths, current, used) {
     let maps;
     try { maps = await Promise.all(paths.map(chapterFile)); }
     catch (e) { $('#pl', d).innerHTML = '<p class="empty">Could not load the questions.</p>'; return; }
-    const keys = [], cur = new Set(current || []);
+    const keys = [], cur = new Set(current || []), qmap = {};
     let html = '';
     paths.forEach((p, ci) => {
       const total = INFO[p].count;
       for (let n = 1; n <= total; n++) {
         const q = maps[ci] && maps[ci][n]; if (!q) continue;
-        const k = ci + '.' + n; keys.push(k);
+        const k = ci + '.' + n; keys.push(k); qmap[k] = { p: p, q: q };
         const isUsed = used.has(p + '#' + n);
         html += '<label class="qblock pk" data-k="' + k + '" data-new="' + (isUsed ? 0 : 1) + '" style="display:block;cursor:pointer">' +
           '<div class="qhead"><input type="checkbox" value="' + k + '"' + (cur.has(k) ? ' checked' : '') + ' style="width:20px;height:20px;margin-right:6px;flex:none">' +
-          '<span class="qno">' + esc(INFO[p].name.split(':')[0]) + ' · Q' + n + '</span>' + (isUsed ? ' <span class="tag">used before</span>' : '') + '</div>' +
+          '<span class="qno">' + esc(INFO[p].name.split(':')[0]) + ' · Q' + n + '</span>' + (isUsed ? ' <span class="tag">used before</span>' : '') + ' <span class="tag soon fxt"' + (q.fixed ? '' : ' hidden') + '>answer edited</span>' +
+          '<button type="button" class="btn sm" data-fix="' + k + '" style="margin-left:auto">Edit answer</button></div>' +
           '<div class="qtext" style="margin:6px 0">' + q.q + '</div>' + q.o.map((o, i) => '<div class="opt' + (i === q.a ? ' right' : '') + '">' + o + '</div>').join('') + '</label>';
       }
     });
@@ -186,12 +188,43 @@ function pickDialog(paths, current, used) {
     const boxes = () => $$('#pl input', d);
     const upd = () => { $('#pc', d).textContent = boxes().filter(b => b.checked).length + ' selected (of ' + keys.length + ')'; };
     $('#pl', d).onchange = upd; upd();
+    $('#pl', d).addEventListener('click', ev => {
+      const fb = ev.target.closest('[data-fix]');
+      if (!fb) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const it = qmap[fb.dataset.fix], lbl = fb.closest('label');
+      fixDialog(it.p, it.q, () => { $$('.opt', lbl).forEach((o, i) => o.classList.toggle('right', i === it.q.a)); $('.fxt', lbl).hidden = !it.q.fixed; });
+    });
     $('#pAll', d).onclick = () => { boxes().forEach(b => { if (!b.closest('label').hidden) b.checked = true; }); upd(); };
     $('#pNone', d).onclick = () => { boxes().forEach(b => { b.checked = false; }); upd(); };
     $('#pNew', d).onclick = () => { boxes().forEach(b => { b.checked = b.closest('label').dataset.new === '1'; }); upd(); };
     $('#pq', d).oninput = ev => { const t = ev.target.value.trim().toLowerCase(); $$('#pl label', d).forEach(l => { l.hidden = !!t && !l.textContent.toLowerCase().includes(t); }); };
     $('#pOk', d).onclick = () => { done = true; res(boxes().filter(b => b.checked).map(b => b.value)); d.close(); };
   });
+}
+
+
+/* teacher corrects a wrong answer key; stored in the Fixes sheet and applied to every exam, result and review */
+function fixDialog(path, q, done) {
+  const L = ['A', 'B', 'C', 'D'];
+  const d = dialog('<h3>Edit the correct answer</h3><p class="small muted" style="margin-bottom:8px">' + esc(chName(path)) + ' · Q' + q.n + '</p>' +
+    '<div class="qtext" style="max-height:26vh;overflow:auto;margin-bottom:8px">' + q.q + '</div>' +
+    '<div id="fxo">' + q.o.map((o, i) => '<label class="opt" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="radio" name="fxa" value="' + i + '"' + (i === q.a ? ' checked' : '') + ' style="margin-top:4px"><b>' + L[i] + '.</b><span>' + o + '</span></label>').join('') + '</div>' +
+    (q.fixed ? '<p class="small muted" style="margin-top:8px">Original answer in the question bank: <b>' + L[q.a0] + '</b></p>' : '') +
+    '<p class="small muted" style="margin-top:8px">New exams, the review and the "wrong answers" report use the new answer. Marks already given to students are not changed.</p>' +
+    '<p class="msg" id="fxm" role="alert"></p><div class="row">' + (q.fixed ? '<button class="btn danger" data-r="1" style="margin-right:auto">Restore original</button>' : '') + '<button class="btn" data-x="1">Cancel</button><button class="btn primary" data-ok="1">Save</button></div>');
+  d.style.maxWidth = 'min(94vw, 620px)'; d.style.maxHeight = '92vh'; d.style.overflow = 'auto';
+  d.onclick = async ev => {
+    if (ev.target.closest('[data-x]')) { d.close(); return; }
+    const save = ev.target.closest('[data-ok]'), rst = ev.target.closest('[data-r]');
+    if (!save && !rst) return;
+    const picked = $('input[name=fxa]:checked', d);
+    if (save && !picked) { $('#fxm', d).textContent = 'Pick the correct option.'; return; }
+    const r = await A('a_setfix', { path: path, n: q.n, ans: rst ? 'reset' : picked.value });
+    if (!r.ok) { $('#fxm', d).textContent = r.error || 'Could not save.'; return; }
+    FIXES = r.fixes; applyFix(path, q);
+    d.close(); toast(rst ? 'Original answer restored.' : 'Answer updated.'); if (done) done();
+  };
 }
 
 function stepForm() {
@@ -471,27 +504,68 @@ function levelsDialog(s) {
 /* =========================================================
    Results
    ========================================================= */
+let RF = { lv: '', sub: '', ch: '', q: '' };
+function rfExamOk(e) {
+  if (RF.lv && e.level !== RF.lv) return false;
+  if (RF.sub && e.subject !== RF.sub) return false;
+  if (RF.ch && (e.chapters || []).indexOf(RF.ch) < 0) return false;
+  return true;
+}
+function rfOptions() {
+  const lvs = INDEX.levels.filter(l => !RF.lv || l.id === RF.lv);
+  const subs = [], seen = {};
+  lvs.forEach(l => l.subjects.forEach(s => { if (!seen[s.id]) { seen[s.id] = 1; subs.push(s); } }));
+  const chs = [];
+  lvs.forEach(l => l.subjects.filter(s => !RF.sub || s.id === RF.sub).forEach(s => s.chapters.forEach(c => chs.push(c))));
+  return { lvs: lvs, subs: subs, chs: chs };
+}
 async function pageResults() {
-  page('Results', '<div class="toolbar"><select class="input" id="mode"><option value="exam">By exam</option><option value="student">By student</option></select><select class="input" id="pick" style="min-width:260px"></select></div><div id="rb"><p class="empty">Loading...</p></div>', '#/results');
+  page('Results', '<div class="toolbar"><select class="input" id="mode"><option value="exam">By exam</option><option value="student">By student</option></select><select class="input" id="pick" style="min-width:260px"></select></div>' +
+    '<div class="toolbar" id="rf" style="margin-top:6px"><select class="input" id="fl"></select><select class="input" id="fs"></select><select class="input" id="fc" style="max-width:260px"></select><input class="input" id="fq" placeholder="Search…" style="min-width:140px;flex:1"></div><div id="rb"><p class="empty">Loading...</p></div>', '#/results');
   try { await Promise.all([loadExams(), loadStudentsData()]); } catch (e) { $('#rb').innerHTML = '<p class="empty">No internet connection.</p>'; return; }
   const sel = resultsSel || { mode: 'exam', id: (EXAMS.slice().sort((a, b) => b.from - a.from)[0] || {}).id };
+  if (resultsSel) RF = { lv: '', sub: '', ch: '', q: '' };
   resultsSel = null;
-  const fillPick = mode => {
-    $('#pick').innerHTML = mode === 'exam'
-      ? (EXAMS.slice().sort((a, b) => b.from - a.from).map(e => '<option value="' + e.id + '">' + esc(e.title) + ' — ' + fmtDT(e.from) + '</option>').join('') || '<option value="">No exams</option>')
-      : (STUDENTS.map(s => '<option value="' + esc(s.roll) + '">' + esc(s.roll) + ' — ' + esc(s.name) + '</option>').join('') || '<option value="">No students</option>');
+  const drawFilters = () => {
+    const o = rfOptions();
+    if (RF.sub && !o.subs.some(s => s.id === RF.sub)) RF.sub = '';
+    const o2 = rfOptions();
+    if (RF.ch && !o2.chs.some(c => c.path === RF.ch)) RF.ch = '';
+    const opt = (v, t, cur) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(t) + '</option>';
+    $('#fl').innerHTML = opt('', 'All levels', RF.lv) + INDEX.levels.map(l => opt(l.id, lvLabel(l.id), RF.lv)).join('');
+    $('#fs').innerHTML = opt('', 'All subjects', RF.sub) + o2.subs.map(s => opt(s.id, subjName(s.id), RF.sub)).join('');
+    $('#fc').innerHTML = opt('', 'All chapters', RF.ch) + o2.chs.map(c => opt(c.path, c.name, RF.ch)).join('');
+    $('#fq').value = RF.q;
   };
+  const fillPick = mode => {
+    const q = RF.q.trim().toLowerCase();
+    if (mode === 'exam') {
+      const list = EXAMS.slice().sort((a, b) => b.from - a.from).filter(e => rfExamOk(e) && (!q || e.title.toLowerCase().indexOf(q) >= 0));
+      $('#pick').innerHTML = list.map(e => '<option value="' + e.id + '">' + esc(e.title) + ' — ' + fmtDT(e.from) + '</option>').join('') || '<option value="">No exams match</option>';
+    } else {
+      const list = STUDENTS.filter(s => !q || s.roll.toLowerCase().indexOf(q) >= 0 || s.name.toLowerCase().indexOf(q) >= 0);
+      $('#pick').innerHTML = list.map(s => '<option value="' + esc(s.roll) + '">' + esc(s.roll) + ' — ' + esc(s.name) + '</option>').join('') || '<option value="">No students match</option>';
+    }
+  };
+  drawFilters();
   $('#mode').value = sel.mode; fillPick(sel.mode);
-  $('#pick').value = sel.mode === 'exam' ? (sel.id || '') : (sel.roll || '');
+  const want = sel.mode === 'exam' ? (sel.id || '') : (sel.roll || '');
+  if ($$('#pick option').some(o => o.value === want)) $('#pick').value = want;
   const goR = () => ($('#mode').value === 'exam' ? examResults($('#pick').value) : studentResults($('#pick').value));
-  $('#mode').onchange = () => { fillPick($('#mode').value); goR(); };
+  const refill = () => { fillPick($('#mode').value); goR(); };
+  $('#mode').onchange = refill;
   $('#pick').onchange = goR;
+  $('#fl').onchange = () => { RF.lv = $('#fl').value; RF.sub = ''; RF.ch = ''; drawFilters(); refill(); };
+  $('#fs').onchange = () => { RF.sub = $('#fs').value; RF.ch = ''; drawFilters(); refill(); };
+  $('#fc').onchange = () => { RF.ch = $('#fc').value; refill(); };
+  let tm = null;
+  $('#fq').oninput = () => { RF.q = $('#fq').value; clearTimeout(tm); tm = setTimeout(refill, 250); };
   goR();
 }
 async function examResults(id) {
   const host = $('#rb');
   const e = EXAMS.find(x => x.id === id);
-  if (!e) { host.innerHTML = '<p class="empty">Pick an exam.</p>'; return; }
+  if (!e) { host.innerHTML = '<p class="empty">No exam to show. Change the filters above.</p>'; return; }
   host.innerHTML = '<p class="empty">Loading...</p>';
   let r;
   try { r = await A('a_results', { exam: id }); } catch (err) { host.innerHTML = '<p class="empty">No internet connection.</p>'; return; }
@@ -577,21 +651,18 @@ async function studentResults(roll) {
   try { r = await A('a_results', { roll: roll }); } catch (err) { host.innerHTML = '<p class="empty">No internet connection.</p>'; return; }
   if (!r.ok) { host.innerHTML = '<p class="empty">' + esc(r.error) + '</p>'; return; }
   const ex = {}; r.exams.forEach(e => { ex[e.id] = e; });
-  const rows = r.results.filter(x => x.status === 'submitted' && ex[x.examId]).sort((a, b) => b.submittedAt - a.submittedAt);
-  if (!rows.length) { host.innerHTML = '<p class="empty">' + esc(s.name) + ' has not taken any exam yet.</p>'; return; }
-  const subs = rows.map(x => ex[x.examId].subject).filter((v, i, a) => a.indexOf(v) === i);
-  let selS = 'all';
+  const all = r.results.filter(x => x.status === 'submitted' && ex[x.examId]).sort((a, b) => b.submittedAt - a.submittedAt);
+  const rows = all.filter(x => rfExamOk(ex[x.examId]));
+  if (!all.length) { host.innerHTML = '<p class="empty">' + esc(s.name) + ' has not taken any exam yet.</p>'; return; }
+  if (!rows.length) { host.innerHTML = '<p class="empty">' + esc(s.name) + ' has no exam for this level / subject / chapter.</p>'; return; }
   const draw = () => {
-    const rs = rows.filter(x => selS === 'all' || ex[x.examId].subject === selS);
+    const rs = rows;
     const pcts = rs.map(x => pctOf(x.marks, x.full));
-    host.innerHTML = '<div class="chips">' + [['all', 'All subjects']].concat(subs.map(v => [v, subjName(v)])).map(c => '<button class="chip" data-s="' + esc(c[0]) + '" aria-pressed="' + (c[0] === selS) + '">' + esc(c[1]) + '</button>').join('') + '</div>' +
-      '<div class="summary"><div><b class="num">' + rs.length + '</b><span class="small muted">Exams</span></div><div><b class="num">' + Math.round(pcts.reduce((a, b) => a + b, 0) / (pcts.length || 1)) + '%</b><span class="small muted">Average</span></div><div><b class="num">' + Math.max.apply(null, pcts) + '%</b><span class="small muted">Best</span></div></div>' +
+    host.innerHTML = '<div class="summary"><div><b class="num">' + rs.length + '</b><span class="small muted">Exams</span></div><div><b class="num">' + Math.round(pcts.reduce((a, b) => a + b, 0) / (pcts.length || 1)) + '%</b><span class="small muted">Average</span></div><div><b class="num">' + Math.max.apply(null, pcts) + '%</b><span class="small muted">Best</span></div></div>' +
       '<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Exam</th><th>Date</th><th>Marks</th><th>Correct</th><th>Incorrect</th><th>Skip</th><th></th></tr></thead><tbody>' + rs.map(x => '<tr><td>' + esc(ex[x.examId].title) + '<div class="small muted">' + esc(subjName(ex[x.examId].subject)) + '</div></td><td class="small">' + fmtDate(x.submittedAt) + '</td><td class="num"><b>' + fmtMarks(x.marks) + '/' + fmtMarks(x.full) + '</b> (' + pctOf(x.marks, x.full) + '%)</td><td class="num">' + x.correct + '</td><td class="num">' + x.wrong + '</td><td class="num">' + x.skipped + '</td><td class="actions"><button class="btn sm" data-rv="' + x.examId + '">Review</button></td></tr>').join('') + '</tbody></table></div>';
   };
   draw();
   host.onclick = ev => {
-    const c = ev.target.closest('[data-s]');
-    if (c) { selS = c.dataset.s; draw(); return; }
     const b = ev.target.closest('[data-rv]');
     if (b) { const x = rows.find(y => y.examId === b.dataset.rv); reviewDialog(ex[x.examId], { name: s.name, roll: s.roll, answers: x.answers }); }
   };
